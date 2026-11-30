@@ -1,5 +1,5 @@
 # Gledki (Гледки)
-Package gledki provides a templates, data manager and preprocessor for
+Package gledki provides a templates and data manager, and preprocessor for
 [fasttemplate](https://github.com/valyala/fasttemplate)
 
 Because fasttemplate is minimalisitic, the need for this wrapper arose. Two
@@ -108,6 +108,12 @@ ${Set(`title`, `Books`)}${Exec(`partials/head`)}
 - An argument is a stash key, a string literal or a nested call. A nested call
   runs only when it is written, so above the form is executed only when
   `showForm` is true.
+
+A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float.
+Floats are written in the shortest form (2.50 as 2.5), so for another format,
+for example of money, put a string in the stash. A string is also cheaper for a
+number, which is written many times. A bool and named types (`type Cents int64`)
+panic, and so does any number in `FtExec` and its siblings.
 
 The calls are parsed once, when the template is compiled; a wrong call is a
 compile error with the file and the line. A template sees only the stash and

@@ -29,7 +29,8 @@ import (
 // A start tag without an end tag is written as it is (see [Gledki.Compile]).
 //
 // Exec panics, when:
-//   - a value in `stash` is not a []byte, a string or a [TagFunc];
+//   - a value to write is not a []byte, a string, an integer, a float or a
+//     [TagFunc] (see Values in the package documentation);
 //   - [Gledki.IncludeLimit] is reached while compiling or by nested calls of
 //     the builtin Exec;
 //   - a condition of If, IfElse or Unless is not a bool;

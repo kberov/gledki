@@ -51,7 +51,8 @@ func Func(name string, fn Function) {
 
 // StashFunc0 makes a [Function] from `f`, which takes only the stash; it is
 // called in a template without arguments: ${Today()}. The result of `f` is
-// written like a stash value (nil, string, []byte or [TagFunc]).
+// written like a stash value (nil, string, []byte, an integer, a float or
+// [TagFunc]).
 func StashFunc0[R any](f func(Stash) R) Function {
 	return Function{&builtin{arity: 0, run: func(e *execution, w io.Writer, c *call, _ []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash))
@@ -79,7 +80,8 @@ func StashFunc2[A, B, R any](f func(Stash, A, B) R) Function {
 // writeResult writes the result `r` of a function of the user like
 // [writeValue], but without putting a string or a []byte in an `any` first:
 // that would be an allocation for every call. Only a result of another type
-// goes to writeValue (a nil `any` writes nothing; any other type panics).
+// goes to writeValue (a nil `any` writes nothing, an integer or a float is
+// written; any other type panics).
 func writeResult[R any](w io.Writer, tag string, r R) (int, error) {
 	switch v := any(r).(type) {
 	case string:

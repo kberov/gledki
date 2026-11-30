@@ -92,13 +92,34 @@ such a call is a compile error. Nested Exec calls are limited by
 [Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
 itself, starts the count again.
 
+# Values
+
+A value is written, when it is a string, a []byte, an integer (int, int8 to
+int64, uint, uint8 to uint64), a float (float32 or float64) or a [TagFunc]; nil
+writes nothing. A value of any other type panics, also a bool and a type of the
+program, such as `type Cents int64`. This is true for the values in the stash,
+for the results of calls and for the arguments, which [If], [IfElse] and
+[Unless] write.
+
+Integers are written in decimal. A byte is a uint8 and a rune is an int32, so
+they are written as numbers too. Floats are written in the shortest exact form,
+without an exponent: 2.50 as 2.5 and 1e6 as 1000000. There are no options for
+the format, because it is logic. For another format, for example of money, put
+a string in the stash:
+
+	stash["price"] = strconv.FormatFloat(price, 'f', 2, 64) // 2.50
+
+A number is made a text every time it is written, so when the same number is
+written many times, a string is cheaper. [Gledki.FtExec] and its siblings
+execute with fasttemplate, which panics with a number.
+
 # How a call runs
 
 When the execution reaches a call tag, three things happen. First the arguments
 get their values: a stash key its value, a literal its text and a nested call a
 TagFunc, which runs that call. Then the function is called with these values.
-Last, its result is written at the place of the tag, as a stash value is (nil,
-string, []byte or TagFunc): a TagFunc is called with the writer. If, IfElse and
+Last, its result is written at the place of the tag, as a stash value is (see
+Values): a TagFunc is called with the writer. If, IfElse and
 Unless choose one of their arguments and write it there, so a nested call,
 which is not chosen, is never run. So the calls are higher-order functions:
 they take functions, and nothing is executed until a TagFunc is called with
@@ -193,11 +214,13 @@ func (f *filesMap) store(path, text string) {
 	f.m.Store(path, text)
 }
 
-// Stash is an alias for `map[string]any` for replacement into templates. It
-// has the same value types' requirements as for fasttemplate:
+// Stash is an alias for `map[string]any` for replacement into templates. Its
+// values can be of any type, but only these can be written:
 //   - []byte - the fastest value type;
 //   - string - convenient value type;
-//   - TagFunc - flexible value type.
+//   - TagFunc - flexible value type;
+//   - an integer or a float - not in [Gledki.FtExec] and its siblings, which
+//     execute with fasttemplate (see Values in the package documentation).
 type Stash = map[string]any
 
 // Gledki manages files and data for fasttemplate.

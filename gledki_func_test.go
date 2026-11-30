@@ -24,7 +24,19 @@ func registerTestFuncs() {
 	Func("Upper", StashFunc1(upper))
 	Func("Mark", StashFunc1(mark))
 	Func("Fail", StashFunc0(fail))
+	Func("Count", StashFunc0(count))
+	Func("Price", StashFunc0(price))
+	Func("Cents", StashFunc0(getCents))
 }
+
+// cents is a named integer type, as a program may have for money.
+type cents int64
+
+func count(Stash) int { return 12345 }
+
+func price(Stash) float64 { return 19.99 }
+
+func getCents(Stash) cents { return 5 }
 
 // errFail is the panic value of [fail].
 var errFail = errors.New("failed on purpose")
@@ -92,6 +104,9 @@ var funcCases = []callCase{
 		stash: Stash{"u": true, "t": "1"}, want: "[selected||selected]"},
 	{name: "set key not string", files: page("${Set(k, `T`)}"),
 		stash: Stash{"k": 5}, panics: "argument 1 (k) is int, not string"},
+	{name: "number results", files: page("${Count()}|${Price()}"), stash: Stash{}, want: "12345|19.99"},
+	{name: "named number result", files: page("${Cents()}"),
+		stash: Stash{}, panics: "tag=\"Cents()\" contains unexpected value"},
 }
 
 // TestFuncCalls checks the calls of the functions of the user, registered

@@ -214,6 +214,12 @@ var callCases = []callCase{
 		stash: Stash{"u": true}, want: "[]"},
 	{name: "unless missing condition", files: page("${Unless(u, `x`)}"),
 		stash: Stash{}, panics: "template \"page\": Unless(u, `x`): argument 1 (u) is <nil>, not bool"},
+	{name: "number from the stash", files: page("${n} × ${f}"),
+		stash: Stash{"n": 42, "f": 19.99}, want: "42 × 19.99"},
+	{name: "number in If", files: page("${If(u, n)}"),
+		stash: Stash{"u": true, "n": 42}, want: "42"},
+	{name: "Go If with a number", files: page("${x}"),
+		stash: Stash{"x": If(true, 42)}, want: "42"},
 }
 
 // writeTag is a [TagFunc], which writes the tag it is called with.

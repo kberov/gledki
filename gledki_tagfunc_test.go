@@ -56,7 +56,14 @@ func TestExecuteUnknownValueType(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{"page.htm": "${a}"})
 	tpls := newIn(t, root, tagsPair)
-	tpls.Stash = Stash{"a": 42}
+	tpls.Stash = Stash{"a": true}
 	var out strings.Builder
 	expectPanic(t, func() { _, _ = tpls.Execute(&out, "page") })
+}
+
+// TestFtExecNumberPanics checks that a number still panics in FtExecString,
+// because it is executed by fasttemplate and not with [writeValue].
+func TestFtExecNumberPanics(t *testing.T) {
+	tpls := newIn(t, t.TempDir(), tagsPair)
+	expectPanic(t, func() { _ = tpls.FtExecString("${a}", Stash{"a": 42}) })
 }
