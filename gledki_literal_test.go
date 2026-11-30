@@ -59,6 +59,8 @@ var literalCases = []literalCase{
 	{expr: "256", p: paramOf[uint8](), err: "256 does not fit uint8"},
 	{expr: "-1", p: paramOf[uint8](), err: "-1 does not fit uint8"},
 	{expr: "18446744073709551615", p: paramOf[uint64](), want: uint64(math.MaxUint64)},
+	{expr: "18446744073709551616", p: paramOf[uint64](), err: "18446744073709551616 does not fit uint64"},
+	{expr: "-1", p: paramOf[uint64](), err: "-1 does not fit uint64"},
 	{expr: "3.5", p: paramOf[int](), err: "3.5 does not fit int"},
 	{expr: "1e-400", p: paramOf[int](), err: "1e-400 does not fit int"},
 	// floats
