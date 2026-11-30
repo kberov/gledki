@@ -64,21 +64,28 @@ in the program, except the functions, which the program registers for templates
 The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
 file with the same stash, like [Gledki.Exec]) and Set (${Set(`key`, value)}
-writes the value under key in the stash and returns nothing). The condition of
-If, IfElse and Unless must be a bool in the stash; anything else (also a
-missing key) panics, and the panic names the template (with the chain of Exec
-calls), the call and the argument. An argument is one of:
+writes the value under key in the stash and returns nothing).
 
-  - a stash key (`IsUserSignedIn`): its value from the stash;
-  - a string literal in backticks or double quotes (`partials/form`);
-  - a nested call (`Exec(`partials/form`)`): it does not run before the
+The condition of If, IfElse and Unless must be a bool in the stash, or true or
+false. Any other value from the stash (also a missing key) panics, and the
+panic names the template (with the chain of Exec calls), the call and the
+argument; any other literal is a compile error.
+
+An argument is one of:
+
+  - a stash key (IsUserSignedIn): its value from the stash;
+  - a literal: a string in backticks or double quotes ("partials/form"), an
+    integer or a float, also a negative one (3, -1.5), or true, false or nil
+    (see Literals);
+  - a nested call (Exec(`partials/form`)): it does not run before the
     outer call. The outer function returns a [TagFunc] (a
     closure), which runs the nested call when it is called. In the example
     above If gets such a TagFunc from Exec(`partials/form`) and calls it only
     when showForm is true, so only then is the form executed.
 
-Nothing else is allowed: no operators, no numbers, no dot notation yet. The
-logic stays in Go; the template only calls. The tag content is parsed with
+Nothing else is allowed: no operators (only a minus right before a number is
+part of the number), no characters ('a'), no dot notation yet. The logic stays
+in Go; the template only calls. The tag content is parsed with
 [go/parser.ParseExpr] once, when the template is compiled; a wrong call of a
 builtin is a compile error with the template file and the line, and a call of
 an unknown function stays a placeholder and is logged as a warning. When the
@@ -113,22 +120,51 @@ A number is made a text every time it is written, so when the same number is
 written many times, a string is cheaper. [Gledki.FtExec] and its siblings
 execute with fasttemplate, which panics with a number.
 
+# Literals
+
+The literals true, false and nil mean the same as in Go, so as arguments they
+are never stash keys. (Note: A tag, which is only a name, such as ${true}, is
+not a call, so it is still a key.) Numbers are written as in Go too: 10, 1_000,
+0xff, 2.5, 1e3.
+
+A literal gets the type of its parameter once, when the template is compiled,
+by the rules of Go for constants without a type. For a function of the user
+with an int64 parameter 3 is an int64, with a float64 parameter it is a
+float64; with a parameter of type any it is an int (and 3.0 is a float64).
+Named types work too: `GB` fits a parameter of `type Code string`. A literal,
+which does not fit, is a compile error with the template file and the line, for
+example 3.5 for an int, 300 for a uint8, a string for a bool or a []byte, or
+nil for a string:
+
+	If(`signedIn`, name): argument 1: `signedIn` does not fit bool
+
+So nothing is converted at execution time. The values from the stash are not
+known before that: their types are checked when the call runs, and they are
+never converted. An int from the stash panics for an int64 parameter.
+
+In the parts, which If, IfElse and Unless write, a number becomes the text, as
+it would be written (see Values), so ${If(u, 2.50)} writes 2.5; for 2.50 write
+the string `2.50`. There true and false are a compile error, and nil writes
+nothing. Set keeps any literal, so after ${Set(`show`, true)} the key show can
+be a condition.
+
 # How a call runs
 
 When the execution reaches a call tag, three things happen. First the arguments
-get their values: a stash key its value, a literal its text and a nested call a
-TagFunc, which runs that call. Then the function is called with these values.
-Last, its result is written at the place of the tag, as a stash value is (see
-Values): a TagFunc is called with the writer. If, IfElse and
-Unless choose one of their arguments and write it there, so a nested call,
-which is not chosen, is never run. So the calls are higher-order functions:
-they take functions, and nothing is executed until a TagFunc is called with
-the writer. (The Go functions [If], [IfElse] and [Unless], used in a stash,
-return a TagFunc, which writes the chosen argument; in a template the choice
-is written at once, without making it.) A function of the user gets a nested call as a TagFunc
-too, so its parameter for it must be any or TagFunc. Set keeps such a TagFunc
-as it is, not what it writes: after ${Set(`x`, Exec(`p`))} every ${x} executes
-the file `p` again, and after ${Set(`x`, If(u, `a`))} every ${x} reads u again.
+get their values: a stash key its value, a literal its ready value and a nested
+call a TagFunc, which runs that call. Then the function is called with these
+values. Last, its result is written at the place of the tag, as a stash value
+is (see Values): a TagFunc is called with the writer. If, IfElse and Unless
+choose one of their arguments and write it there, so a nested call, which is
+not chosen, is never run. So the calls are higher-order functions: they take
+functions, and nothing is executed until a TagFunc is called with the writer.
+(The Go functions [If], [IfElse] and [Unless], used in a stash, return a
+TagFunc, which writes the chosen argument; in a template the choice is written
+at once, without making it.) A function of the user gets a nested call as a
+TagFunc too, so its parameter for it must be any or TagFunc. Set keeps such a
+TagFunc as it is, not what it writes: after ${Set(`x`, Exec(`p`))} every ${x}
+executes the file `p` again, and after ${Set(`x`, If(u, `a`))} every ${x} reads
+u again.
 
 # Functions of the user
 
@@ -152,6 +188,13 @@ before any template is compiled:
 and call them like the builtins:
 
 	<option ${Selected(`currency`, `BGN`)}>BGN</option>
+
+A parameter can have any type. A literal is converted to it, when the template
+is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
+
+	func stars(_ gledki.Stash, n int64) string {
+		return strings.Repeat("*", int(n))
+	}
 
 The stash of the current execution is passed first, and the function may also
 write to it: a written value is seen by the tags after the call and by the

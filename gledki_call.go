@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"strconv"
 	"strings"
 )
 
@@ -16,7 +15,7 @@ type argKind int
 
 const (
 	argKey     argKind = iota // a stash key: text is the key
-	argLiteral                // a string literal: text is its value
+	argLiteral                // a literal: text is as it is written
 	argCall                   // a nested call: call is set
 )
 
@@ -24,8 +23,9 @@ const (
 type argument struct {
 	kind argKind
 	text string
-	// value is the text of a literal, already put in an `any` when the
-	// template is compiled, so a call does not allocate for it every time.
+	// value is the value of a literal, already converted to the type of its
+	// parameter (see [literal.convert]) and put in an `any` when the template
+	// is compiled. So a call does not convert or allocate for it every time.
 	value any
 	call  *call
 }
@@ -39,10 +39,11 @@ type call struct {
 	args []argument
 }
 
-// builtin is a function, which can be called from a template.
+// builtin is a function, which can be called from a template. A call of it has
+// one argument for each of its params.
 type builtin struct {
-	arity int
-	run   func(e *execution, w io.Writer, c *call, args []any) (int, error)
+	params []param
+	run    func(e *execution, w io.Writer, c *call, args []any) (int, error)
 }
 
 // execution is what the calls in one executed template need: the [Gledki],
@@ -135,10 +136,10 @@ var builtins map[string]*builtin
 
 func init() {
 	builtins = map[string]*builtin{
-		"If":     {arity: 2, run: runIf},
-		"IfElse": {arity: 3, run: runIfElse},
-		"Unless": {arity: 2, run: runUnless},
-		"Exec":   {arity: 1, run: runExec},
+		"If":     {params: []param{paramOf[bool](), writtenParam}, run: runIf},
+		"IfElse": {params: []param{paramOf[bool](), writtenParam, writtenParam}, run: runIfElse},
+		"Unless": {params: []param{paramOf[bool](), writtenParam}, run: runUnless},
+		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    StashFunc2(set).b,
 	}
 }
@@ -183,9 +184,9 @@ func set(s Stash, key string, v any) TagFunc {
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.
 // The arguments get their values first: a stash key the value from the stash
-// (nil, when the stash has no such key), a literal its text (ready in
-// [argument.value]), and a nested
-// call a [TagFunc], which runs the nested call only when it is written.
+// (nil, when the stash has no such key), a literal its value (ready in
+// [argument.value]), and a nested call a [TagFunc], which runs the nested call
+// only when it is written.
 //
 // The values are put on [topExecution.args] and are cut off, when the call
 // returns. When it panics, they stay there, but then the execution does not go
@@ -315,12 +316,12 @@ func parseCallExpr(content string, ce *ast.CallExpr) (*call, error) {
 	if ce.Ellipsis.IsValid() {
 		return nil, notAllowed(content, ce)
 	}
-	if len(ce.Args) != fn.arity {
-		return nil, fmt.Errorf("%s takes %d arguments, got %d", ident.Name, fn.arity, len(ce.Args))
+	if len(ce.Args) != len(fn.params) {
+		return nil, fmt.Errorf("%s takes %d arguments, got %d", ident.Name, len(fn.params), len(ce.Args))
 	}
 	c := &call{text: source(content, ce), name: ident.Name, fn: fn, args: make([]argument, len(ce.Args))}
 	for i, a := range ce.Args {
-		arg, err := parseArgument(content, a)
+		arg, err := parseArgument(content, a, c, i)
 		if err != nil {
 			return nil, err
 		}
@@ -329,13 +330,16 @@ func parseCallExpr(content string, ce *ast.CallExpr) (*call, error) {
 	return c, nil
 }
 
-// parseArgument makes an argument from the expression `expr` in `content`.
-func parseArgument(content string, expr ast.Expr) (argument, error) {
+// parseArgument makes the argument `i` (from 0) of the call `c` from the
+// expression `expr` in `content`. Literals come first, because true, false and
+// nil are names, as the stash keys are.
+func parseArgument(content string, expr ast.Expr, c *call, i int) (argument, error) {
+	if a, ok, err := literalArgument(content, expr, c, i); ok {
+		return a, err
+	}
 	switch e := expr.(type) {
 	case *ast.Ident:
 		return argument{kind: argKey, text: e.Name}, nil
-	case *ast.BasicLit:
-		return literalArgument(content, e)
 	case *ast.CallExpr:
 		return callArgument(content, e)
 	case *ast.SelectorExpr:
@@ -345,17 +349,23 @@ func parseArgument(content string, expr ast.Expr) (argument, error) {
 	}
 }
 
-// literalArgument makes an argument from a string literal; other literals
-// (numbers, characters) are not allowed.
-func literalArgument(content string, lit *ast.BasicLit) (argument, error) {
-	if lit.Kind != token.STRING {
-		return argument{}, fmt.Errorf("only string literals are allowed, got %s", source(content, lit))
+// literalArgument makes the argument `i` of the call `c` from a literal and
+// converts it for its parameter. `ok` is false, when `expr` is not a literal
+// (see [parseLiteral]). An error names the call and the argument. The error of
+// a nested call does not come from here, so it names only the nested call.
+func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument, ok bool, err error) {
+	lit, ok, err := parseLiteral(content, expr)
+	if !ok {
+		return argument{}, false, nil
 	}
-	text, err := strconv.Unquote(lit.Value)
+	var value any
+	if err == nil {
+		value, err = lit.convert(c.fn.params[i])
+	}
 	if err != nil {
-		return argument{}, fmt.Errorf("cannot unquote %s: %v", lit.Value, err)
+		return argument{}, true, fmt.Errorf("%s: argument %d: %w", c.text, i+1, err)
 	}
-	return argument{kind: argLiteral, text: text, value: text}, nil
+	return argument{kind: argLiteral, text: lit.text, value: value}, true, nil
 }
 
 // callArgument makes an argument from a nested call of a builtin.
@@ -368,14 +378,15 @@ func callArgument(content string, ce *ast.CallExpr) (argument, error) {
 }
 
 // notAllowed returns the error for an expression, which is not allowed in a
-// call. For a negation (!a) it tells what to write instead.
+// call: anything else than stash keys, literals (see [parseLiteral]) and calls.
+// For a negation (!a) it tells what to write instead.
 func notAllowed(content string, n ast.Node) error {
 	if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.NOT {
 		x := source(content, u.X)
 		return fmt.Errorf("%s is not allowed in a call; write Unless(%s, …) instead of If(!%s, …), IfElse(%s, <b>, <a>) instead of IfElse(!%s, <a>, <b>)",
 			source(content, n), x, x, x, x)
 	}
-	return fmt.Errorf("%s is not allowed in a call; only stash keys, string literals and calls are",
+	return fmt.Errorf("%s is not allowed in a call; only stash keys, literals and calls are",
 		source(content, n))
 }
 

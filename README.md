@@ -97,17 +97,22 @@ values have to be prepared in Go:
 <p>${Unless(signedIn, `Please sign in.`)}</p>
 ${If(showForm, Exec(`partials/form`))}
 ${Set(`title`, `Books`)}${Exec(`partials/head`)}
+${Set(`showCount`, true)}${If(showCount, count)} of ${IfElse(full, 10, 5)}
 ```
 
 - `If`, `IfElse` and `Unless` write one of their arguments; the condition must
-  be a bool in the stash. A template cannot negate a condition, so use
-  `Unless(a, …)` instead of `If(!a, …)`.
+  be a bool in the stash, or `true` or `false`. A template cannot negate a
+  condition, so use `Unless(a, …)` instead of `If(!a, …)`.
 - `Exec` executes another template file with the same stash.
 - `Set` writes a value in the stash; the tags after it and the templates
   executed with `Exec` after it see the value.
-- An argument is a stash key, a string literal or a nested call. A nested call
-  runs only when it is written, so above the form is executed only when
-  `showForm` is true.
+- An argument is a stash key, a literal or a nested call. A literal is a
+  string, a number (also negative) or `true`, `false` or `nil`, which mean the
+  same as in Go and are never stash keys as arguments. It gets the type of its
+  parameter when the template is compiled, so nothing is converted at
+  execution; one, which does not fit, is a compile error. Values from the stash
+  are not converted. A nested call runs only when it is written, so above the
+  form is executed only when `showForm` is true.
 
 A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float.
 Floats are written in the shortest form (2.50 as 2.5), so for another format,
@@ -145,15 +150,17 @@ so a stash must not be shared by executions, which run at the same time.
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki, text/template and html/template (i5-6300U, Go 1.26.4):
+Gledki, text/template and html/template (i5-6300U, Go 1.27.4):
 
-| page                      | Gledki             | text/template       | html/template        |
-|---------------------------|--------------------|---------------------|----------------------|
-| 20 values                 | 0.78µs, 1 alloc    | 6.4µs, 42 allocs    | 21.8µs, 142 allocs   |
-| 20 choices (`IfElse`)     | 2.4µs, 2 allocs    | 4.9µs, 42 allocs    | 4.8µs, 42 allocs     |
-| 20 calls of a function    | 3.6µs, 2 allocs    | 21.3µs, 102 allocs  | 38.6µs, 182 allocs   |
-| 5 parts with `Exec`       | 1.7µs, 7 allocs    | 3.0µs, 22 allocs    | 6.9µs, 47 allocs     |
-| 5 parts with `include`    | 0.32µs, 1 alloc    | 3.0µs, 22 allocs    | 6.8µs, 47 allocs     |
+| page                         | Gledki           | text/template      | html/template      |
+|------------------------------|------------------|--------------------|--------------------|
+| 20 values                    | 0.77µs, 0 allocs | 6.2µs, 42 allocs   | 21.2µs, 142 allocs |
+| 20 numbers                   | 1.6µs, 20 allocs | 6.7µs, 42 allocs   | 23.9µs, 162 allocs |
+| 20 choices (`IfElse`)        | 2.3µs, 1 alloc   | 4.6µs, 42 allocs   | 4.5µs, 42 allocs   |
+| 20 calls of a function       | 3.7µs, 1 alloc   | 20.6µs, 102 allocs | 38.3µs, 182 allocs |
+| 5 parts with `Exec`          | 1.3µs, 1 alloc   | 2.8µs, 22 allocs   | 6.6µs, 47 allocs   |
+| 5 parts with `Exec` and `If` | 1.9µs, 6 allocs  | 3.7µs, 32 allocs   | 7.6µs, 57 allocs   |
+| 5 parts with `include`       | 0.26µs, 0 allocs | 2.7µs, 22 allocs   | 6.7µs, 47 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt

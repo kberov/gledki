@@ -102,6 +102,18 @@ func Example_set() {
 	// <title>Books</title><h1>Books</h1>
 }
 
+// A number, true, false and nil can be arguments, and mean the same as in Go.
+// Numbers are also written, here count from the stash and 10 from the
+// template.
+func Example_literals() {
+	tpls := newExamples()
+	// examples/literals.htm:
+	// ${Set(`showCount`, true)}<p>${If(showCount, count)} of ${IfElse(full, 10, 5)}</p>
+	_, _ = tpls.Exec(os.Stdout, "examples/literals", gl.Stash{"count": 3, "full": true})
+	// Output:
+	// <p>3 of 10</p>
+}
+
 // Selected is registered in init() of this file:
 //
 //	func init() {

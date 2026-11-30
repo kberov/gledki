@@ -27,7 +27,26 @@ func registerTestFuncs() {
 	Func("Count", StashFunc0(count))
 	Func("Price", StashFunc0(price))
 	Func("Cents", StashFunc0(getCents))
+	Func("Type", StashFunc1(typeOf))
+	Func("Keep", StashFunc2(keep))
+	Func("KeepText", StashFunc2(keepText))
+	Func("Label", StashFunc1(label))
+	Func("Raw", StashFunc1(raw))
 }
+
+// typeOf returns the type and the value of its argument.
+func typeOf(_ Stash, v any) string { return fmt.Sprintf("%T %v", v, v) }
+
+// keep returns `v`. It shows that its second argument must be an int64 and
+// costs nothing itself.
+func keep(_ Stash, v string, _ int64) string { return v }
+
+// keepText is [keep] with a string for its second argument.
+func keepText(_ Stash, v, _ string) string { return v }
+
+func label(_ Stash, c code) string { return "label:" + string(c) }
+
+func raw(_ Stash, b []byte) []byte { return b }
 
 // cents is a named integer type, as a program may have for money.
 type cents int64

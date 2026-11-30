@@ -54,16 +54,19 @@ func Func(name string, fn Function) {
 // written like a stash value (nil, string, []byte, an integer, a float or
 // [TagFunc]).
 func StashFunc0[R any](f func(Stash) R) Function {
-	return Function{&builtin{arity: 0, run: func(e *execution, w io.Writer, c *call, _ []any) (int, error) {
+	return Function{&builtin{run: func(e *execution, w io.Writer, c *call, _ []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash))
 	}}}
 }
 
 // StashFunc1 makes a [Function] from `f`, which takes the stash and one
 // argument from the template: ${Upper(name)}. The number in the name is the
-// count of arguments in the template, without the stash. See [StashFunc0].
+// count of arguments in the template, without the stash. A literal argument
+// is converted to the type `A` when the template is compiled: for an int64
+// ${Stars(3)} passes int64(3), and ${Stars(3.5)} is a compile error. A value
+// from the stash must already be an `A`. See [StashFunc0].
 func StashFunc1[A, R any](f func(Stash, A) R) Function {
-	return Function{&builtin{arity: 1, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
+	return Function{&builtin{params: []param{paramOf[A]()}, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash, arg[A](c, args, 0)))
 	}}}
 }
@@ -72,7 +75,7 @@ func StashFunc1[A, R any](f func(Stash, A) R) Function {
 // arguments from the template: ${Selected(`currency`, `EUR`)}. See
 // [StashFunc0].
 func StashFunc2[A, B, R any](f func(Stash, A, B) R) Function {
-	return Function{&builtin{arity: 2, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
+	return Function{&builtin{params: []param{paramOf[A](), paramOf[B]()}, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash, arg[A](c, args, 0), arg[B](c, args, 1)))
 	}}}
 }
