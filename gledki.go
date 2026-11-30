@@ -125,7 +125,8 @@ execute with fasttemplate, which panics with a number.
 The literals true, false and nil mean the same as in Go, so as arguments they
 are never stash keys. (Note: A tag, which is only a name, such as ${true}, is
 not a call, so it is still a key.) Numbers are written as in Go too: 10, 1_000,
-0xff, 2.5, 1e3.
+0xff, 2.5, 1e3. An integer with an extra 0 in front is octal: 010 is 8, and 08
+is a compile error. For the text 010 write the string `010`.
 
 A literal gets the type of its parameter once, when the template is compiled,
 by the rules of Go for constants without a type. For a function of the user
@@ -141,6 +142,10 @@ nil for a string:
 So nothing is converted at execution time. The values from the stash are not
 known before that: their types are checked when the call runs, and they are
 never converted. An int from the stash panics for an int64 parameter.
+
+For a parameter of type TagFunc nil is a nil TagFunc. Calling it panics, and so
+does returning it as the result, because it is called to be written. So a
+function, which may get nil, must check for it first.
 
 In the parts, which If, IfElse and Unless write, a number becomes the text, as
 it would be written (see Values), so ${If(u, 2.50)} writes 2.5; for 2.50 write

@@ -386,7 +386,7 @@ func notAllowed(content string, n ast.Node) error {
 		return fmt.Errorf("%s is not allowed in a call; write Unless(%s, …) instead of If(!%s, …), IfElse(%s, <b>, <a>) instead of IfElse(!%s, <a>, <b>)",
 			source(content, n), x, x, x, x)
 	}
-	return fmt.Errorf("%s is not allowed in a call; only stash keys, literals and calls are",
+	return fmt.Errorf("%s is not allowed in a call; only stash keys, strings, numbers, true, false, nil and calls are",
 		source(content, n))
 }
 

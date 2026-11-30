@@ -1,5 +1,5 @@
 # Gledki (Гледки)
-Package gledki provides a templates and data manager, and preprocessor for
+Package gledki provides a templates and data manager, and a preprocessor for
 [fasttemplate](https://github.com/valyala/fasttemplate)
 
 Because fasttemplate is minimalisitic, the need for this wrapper arose. Two
@@ -49,7 +49,8 @@ if err != nil {
 tpls.Logger.SetLevel(log.DEBUG)
 // …
 // Later… many times, for example in every HTTP request, each in its own
-// goroutine and with its own stash (string, []byte, gledki.TagFunc).
+// goroutine and with its own stash (string, []byte, integers, floats,
+// gledki.TagFunc).
 stash := gl.Stash{"generator": "Гледки", "title": "Hello"}
 stash["body"] = gl.TagFunc(func(w io.Writer, _ string) (int, error) {
 	// Entries of the stash of this execution can be changed from within
@@ -114,11 +115,12 @@ ${Set(`showCount`, true)}${If(showCount, count)} of ${IfElse(full, 10, 5)}
   are not converted. A nested call runs only when it is written, so above the
   form is executed only when `showForm` is true.
 
-A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float.
-Floats are written in the shortest form (2.50 as 2.5), so for another format,
-for example of money, put a string in the stash. A string is also cheaper for a
-number, which is written many times. A bool and named types (`type Cents int64`)
-panic, and so does any number in `FtExec` and its siblings.
+A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float;
+`nil` writes nothing. Floats are written in the shortest form (2.50 as 2.5), so
+for another format, for example of money, put a string in the stash. A string
+is also cheaper for a number, which is written many times. A bool and named
+types (`type Cents int64`) panic, and so does any number in `FtExec` and its
+siblings.
 
 The calls are parsed once, when the template is compiled; a wrong call is a
 compile error with the file and the line. A template sees only the stash and

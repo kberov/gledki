@@ -68,6 +68,8 @@ var literalCases = []literalCase{
 	{expr: "3", p: paramOf[ratio](), want: ratio(3)},
 	{expr: "0.1", p: paramOf[float64](), want: 0.1},
 	{expr: "0.1", p: paramOf[float32](), want: float32(0.1)},
+	// Rounded first to a float64, it would not fit.
+	{expr: "3.4028235677973366e38", p: paramOf[float32](), want: float32(math.MaxFloat32)},
 	{expr: "1e39", p: paramOf[float32](), err: "1e39 does not fit float32"},
 	{expr: "1e400", p: paramOf[float64](), err: "1e400 does not fit float64"},
 	{expr: "1e1000000000", p: paramOf[float64](), err: "cannot read 1e1000000000"},

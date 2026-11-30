@@ -5,23 +5,22 @@ import (
 	"io"
 )
 
-// writeValue writes the value `v` of the placeholder `tag` to `w`. A nil
-// value writes nothing; a string, a []byte, an integer, a float (see
-// [formatNumber]) or a [TagFunc] is written; a value of any other type, also a
-// bool and a named number type, panics. [Gledki.Exec] writes every value of
-// the stash and every result of a call with it, instead of the stdTagFunc of
-// fasttemplate.
+// writeValue writes the value `v` of the placeholder `tag` to `w`. A nil value
+// writes nothing; a string, a []byte, an integer, a float (see [formatNumber])
+// or a [TagFunc] is written; a value of any other type, also a bool and a
+// named number type, panics. [Gledki.Exec] writes every value of the stash and
+// every result of a call with it, instead of the stdTagFunc of fasttemplate.
 //
-// There are two differences. First, fasttemplate panics with a
-// number, so [Gledki.FtExec] and its siblings do too. Second, a string is
-// written with [io.WriteString], so when `w` has its own WriteString method
-// (like [strings.Builder], [bytes.Buffer], [bufio.Writer],
+// There are two differences. First, fasttemplate panics with a number, so
+// [Gledki.FtExec] and its siblings do too. Second, a string is written with
+// [io.WriteString], so when `w` has its own WriteString method (like
+// [strings.Builder], [bytes.Buffer], [bufio.Writer],
 // [github.com/valyala/bytebufferpool.ByteBuffer] or the http.ResponseWriter of
 // net/http), the string is not copied into a new []byte – one allocation less
 // for every placeholder.
 //
-// The numbers are only in the default case, in a function of their own, so
-// the types, which are written more often, are checked first.
+// The numbers are only in the default case, in a function of their own, so the
+// types, which are written more often, are checked first.
 func writeValue(w io.Writer, tag string, v any) (int, error) {
 	switch value := v.(type) {
 	case nil:
