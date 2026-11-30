@@ -64,7 +64,7 @@ in the program, except the functions, which the program registers for templates
 The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
 file with the same stash, like [Gledki.Exec]) and Set (${Set(`key`, value)}
-writes the value under key in the stash and writes nothing). The condition of
+writes the value under key in the stash and returns nothing). The condition of
 If, IfElse and Unless must be a bool in the stash; anything else (also a
 missing key) panics, and the panic names the template (with the chain of Exec
 calls), the call and the argument. An argument is one of:

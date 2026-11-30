@@ -44,26 +44,31 @@ func (t *Gledki) Exec(w io.Writer, path string, stash Stash) (int64, error) {
 	return t.exec(w, path, stash, nil)
 }
 
-// exec does the work of [Gledki.Exec]. `top` is the execution of the
-// Gledki.Exec, which runs the builtin Exec calls (nil for Gledki.Exec itself:
-// then the new execution is its own top).
+// exec does the work of [Gledki.Exec]. `top` is the [topExecution], from which
+// the builtin Exec executes the template (nil for Gledki.Exec itself).
 // For every tag it writes the value from `stash`, when `stash` has the key
 // (even with a nil value); otherwise it runs the ready call of a builtin, if
 // the tag is one (see [call.run]); otherwise it writes nothing.
-func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *execution) (int64, error) {
+//
+// The [execution] is made only when the first call of the template runs,
+// because only calls need it, and it is always allocated in the heap. So a
+// template with values only allocates nothing here: the function f, which
+// fasttemplate calls for every tag, does not escape, so f and e, the variable
+// it keeps the execution in, stay on the stack.
+func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) (int64, error) {
 	compiledT, err := t.compile(path)
 	if err != nil {
 		return 0, err
 	}
-	e := &execution{t: t, stash: stash, top: top}
-	if top == nil {
-		e.top = e
-	}
+	var e *execution
 	f := func(w io.Writer, tag string) (int, error) {
 		if v, ok := stash[tag]; ok {
 			return writeValue(w, tag, v)
 		}
 		if c := compiledT.calls[tag]; c != nil {
+			if e == nil {
+				e = newExecution(t, stash, top)
+			}
 			return runIn(path, c, e, w)
 		}
 		return 0, nil

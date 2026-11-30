@@ -45,30 +45,90 @@ type builtin struct {
 	run   func(e *execution, w io.Writer, c *call, args []any) (int, error)
 }
 
-// execution is the state of one [Gledki.Exec], passed to the builtins.
+// execution is what the calls in one executed template need: the [Gledki],
+// the stash and the part, which is common for all nested templates (top).
+// There is one for every executed template with calls – the one, which the
+// program executes, and each one executed with the builtin Exec. A template
+// with values only needs none, so it has none (see [Gledki.exec]).
+//
+// An execution is always in the heap, because the [TagFunc] of a nested call
+// keeps a pointer to it (see [call.tagFunc]) and may outlive the template, for
+// example in the stash, put there by Set. So every field here is paid for by
+// every nested template with calls. That is why only what may differ between
+// the templates of one [Gledki.Exec] is here, and what is common for them is
+// in [topExecution], where it is paid for once.
 type execution struct {
 	t     *Gledki
 	stash Stash
-	// top is the execution of the [Gledki.Exec] called by the program; it is
-	// the execution itself there and the same for all nested Exec calls.
-	top *execution
-	// depth is how many calls of the builtin Exec are running now; only the
-	// depth of top is used. It counts the calls, which really run, not where
-	// they were written, because a nested call can be kept with Set and run
-	// later, from inside another template.
-	depth int
-	// args is the slice, which the calls of the execution take the values of
-	// their arguments from; only the args of top are used. It works as a
-	// stack: a call appends its values, runs and cuts them off again, so a
-	// nested call, which runs meanwhile, takes the places after them. So the
-	// calls of one execution allocate for their arguments only when args
-	// grows.
-	args []any
+	top   *topExecution
 }
 
-// argsCap is the first capacity of [execution.args]: enough for a call with
+// topExecution is the execution of the template, which the program executes
+// with [Gledki.Exec], together with the state, which it shares with the
+// templates, executed from it with the builtin Exec. They all point to it with
+// [execution.top]; the top execution itself also does, so a call finds the
+// shared state in the same way wherever it runs, without asking whether it is
+// nested.
+//
+// Why a type of its own, when all this could be fields of [execution]:
+//
+//   - depth and args must be shared. The limit of the nested Exec calls must
+//     count all of them together, and all calls must use one slice for their
+//     arguments. So only one depth and one args are used in one Gledki.Exec.
+//   - As fields of execution they were in every nested execution too, but
+//     nobody used them there. On a 64-bit machine they made it 56 bytes
+//     instead of 24, and Go allocates 64 bytes for 56. A page with five parts
+//     paid for that five times.
+//   - With two types the compiler keeps the rule, which only a comment kept
+//     before ("only the depth of top is used"): an execution has no depth and
+//     no args, so a call cannot use the wrong ones by mistake.
+//
+// Why execution is embedded and first is an array, not a slice made later:
+// so the execution, the shared state and the places for the arguments are one
+// value, and one allocation is enough for all of them. With args made when
+// first needed, it would be a second allocation. On a 64-bit machine the value
+// is 184 bytes, and Go allocates 192 for it: as much as the 64 for the old
+// execution and the 128 for its args together. Only a page, all calls of which
+// have no arguments (${Today()}), pays for places it does not use.
+//
+// It is made by [newExecution] with the first call, which runs in the template
+// executed by the program. A nested template always finds it ready, because
+// only a call can execute a nested template.
+type topExecution struct {
+	execution
+	// depth is how many calls of the builtin Exec are running now. It counts
+	// the calls, which really run, not where they were written, because a
+	// nested call can be kept with Set and run later, from inside another
+	// template.
+	depth int
+	// args is the slice, which the calls take the values of their arguments
+	// from. It works as a stack: a call appends its values, runs and cuts them
+	// off again, so a nested call, which runs meanwhile, takes the places
+	// after them. It starts in first; only when more places are needed at the
+	// same time does append move it to a new, larger array.
+	args []any
+	// first are the first places of args.
+	first [argsCap]any
+}
+
+// argsCap is the first capacity of [topExecution.args]: enough for a call with
 // three arguments and two levels of nested calls, so it rarely grows.
 const argsCap = 8
+
+// newExecution returns a new execution of a template with `t` and `stash`.
+// `top` is the [topExecution], from which the template is executed with the
+// builtin Exec. It is nil for the template, which the program executes with
+// [Gledki.Exec]: then a new topExecution is made, and the execution in it is
+// returned.
+func newExecution(t *Gledki, stash Stash, top *topExecution) *execution {
+	if top != nil {
+		return &execution{t: t, stash: stash, top: top}
+	}
+	top = &topExecution{execution: execution{t: t, stash: stash}}
+	top.top = top
+	top.args = top.first[:0]
+	return &top.execution
+}
 
 // builtins are the functions, which can be called from a template, by name.
 var builtins map[string]*builtin
@@ -127,17 +187,14 @@ func set(s Stash, key string, v any) TagFunc {
 // [argument.value]), and a nested
 // call a [TagFunc], which runs the nested call only when it is written.
 //
-// The values are put on [execution.args] of the top execution and are cut
-// off, when the call returns. When it panics, they stay there, but then the
-// execution does not go on: [runIn] panics again.
+// The values are put on [topExecution.args] and are cut off, when the call
+// returns. When it panics, they stay there, but then the execution does not go
+// on: [runIn] panics again.
 func (c *call) run(e *execution, w io.Writer) (int, error) {
 	if len(c.args) == 0 {
 		return c.fn.run(e, w, c, nil)
 	}
 	top := e.top
-	if top.args == nil {
-		top.args = make([]any, 0, argsCap)
-	}
 	start := len(top.args)
 	for _, a := range c.args {
 		var v any

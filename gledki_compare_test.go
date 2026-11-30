@@ -42,6 +42,12 @@ var compareCases = []compareCase{
 			"part.htm": "<li>${v}</li>"},
 		std: `{{define "part"}}<li>{{.v}}</li>{{end}}<ul>` +
 			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
+	{name: "ExecIf",
+		gledki: map[string]string{
+			"page.htm": "<ul>" + strings.Repeat("${Exec(`part`)}", 5) + "</ul>",
+			"part.htm": "<li>${If(u, v)}</li>"},
+		std: `{{define "part"}}<li>{{if .u}}{{.v}}{{end}}</li>{{end}}<ul>` +
+			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
 	{name: "Include",
 		gledki: map[string]string{
 			"page.htm": "<ul>" + strings.Repeat("${include part}", 5) + "</ul>",
@@ -109,7 +115,8 @@ func TestCompareSameOutput(t *testing.T) {
 
 // BenchmarkCompare compares Gledki with text/template and html/template on
 // the same pages: 20 values, 20 choices, 20 calls of a function and 5 parts
-// (Gledki with Exec and with include). html/template also escapes every value,
+// (Gledki with Exec, with Exec of parts with a choice, and with include).
+// html/template also escapes every value,
 // which Gledki and text/template do not.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt

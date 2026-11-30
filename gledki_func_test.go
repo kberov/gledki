@@ -246,8 +246,8 @@ func TestPanicErrorKept(t *testing.T) {
 }
 
 // TestFuncAllocs checks that a call of a function of the user, which returns
-// a string, allocates only the slice for the arguments of the execution (once
-// for all its calls, see [execution.args]), as a call of If does.
+// a string, allocates only the [topExecution] (once for all calls), as a call
+// of If does.
 func TestFuncAllocs(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
@@ -269,9 +269,9 @@ func TestFuncAllocs(t *testing.T) {
 		path string
 		want float64
 	}{
-		{"pick", 1},  // the slice for the arguments
-		{"upper", 3}, // the slice, and the string and the []byte of upper
-		{"hello", 2}, // the two strings of hello (no arguments: no slice)
+		{"pick", 1},  // the topExecution
+		{"upper", 3}, // the topExecution, and the string and the []byte of upper
+		{"hello", 3}, // the topExecution and the two strings of hello
 	} {
 		if got := allocs(c.path) - plain; got != c.want {
 			t.Errorf("%s allocates %v times more than a page without calls, want %v", c.path, got, c.want)

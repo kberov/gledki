@@ -384,8 +384,8 @@ func TestCallLiteralAllocs(t *testing.T) {
 }
 
 // TestChoiceAllocs checks that a call of If, IfElse or Unless allocates only
-// the slice for the arguments of the execution (see [execution.args]): it
-// chooses and writes, without a closure.
+// the [topExecution], once for all calls: it chooses and writes, without a
+// closure.
 func TestChoiceAllocs(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
