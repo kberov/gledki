@@ -11,6 +11,9 @@ import (
 // named number type, panics. [Gledki.Exec] writes every value of the stash and
 // every result of a call with it, instead of the stdTagFunc of fasttemplate.
 //
+// The panic shows only the type of the value. The value may be secret, for
+// example a struct with a password, and the message may go in a log.
+//
 // There are two differences. First, fasttemplate panics with a number, so
 // [Gledki.FtExec] and its siblings do too. Second, a string is written with
 // [io.WriteString], so when `w` has its own WriteString method (like
@@ -35,6 +38,7 @@ func writeValue(w io.Writer, tag string, v any) (int, error) {
 		if text, ok := formatNumber(v); ok {
 			return io.WriteString(w, text)
 		}
-		panic(fmt.Sprintf("tag=%q contains unexpected value type=%#v. Expected []byte, string, integer, float or TagFunc", tag, value))
+		panic(fmt.Sprintf("tag=%q contains unexpected value type=%T. "+
+			"Expected []byte, string, integer, float or TagFunc", tag, value))
 	}
 }
