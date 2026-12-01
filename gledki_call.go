@@ -17,6 +17,7 @@ const (
 	argKey     argKind = iota // a stash key: text is the key
 	argLiteral                // a literal: text is as it is written
 	argCall                   // a nested call: call is set
+	argField                  // a dotted name: text is as in field, which is set
 )
 
 // argument is one argument of a [call], as it is written in the template.
@@ -28,6 +29,7 @@ type argument struct {
 	// is compiled. So a call does not convert or allocate for it every time.
 	value any
 	call  *call
+	field *field
 }
 
 // call is a ready call of a [builtin], parsed from a tag content, for
@@ -185,8 +187,9 @@ func set(s Stash, key string, v any) TagFunc {
 // run runs the call `c` in the execution `e` and writes its output to `w`.
 // The arguments get their values first: a stash key the value from the stash
 // (nil, when the stash has no such key), a literal its value (ready in
-// [argument.value]), and a nested call a [TagFunc], which runs the nested call
-// only when it is written.
+// [argument.value]), a dotted name the value of its field (see [field.value]),
+// and a nested call a [TagFunc], which runs the nested call only when it is
+// written.
 //
 // The values are put on [topExecution.args] and are cut off, when the call
 // returns. When it panics, they stay there, but then the execution does not go
@@ -206,6 +209,8 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 			v = a.value
 		case argCall:
 			v = a.call.tagFunc(e)
+		case argField:
+			v = a.field.value(e.stash)
 		}
 		top.args = append(top.args, v)
 	}
@@ -220,13 +225,16 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 	return n, err
 }
 
-// keyValue returns the value of `key` in `stash`. A [TagFunc] is wrapped, so
-// that it is called with its own key as the tag, as when it is the value of a
-// placeholder, and not with the text of the call it is passed to.
-func keyValue(stash Stash, key string) any {
-	v := stash[key]
+// keyValue returns the value of `key` in `stash` (see also [withTag]).
+func keyValue(stash Stash, key string) any { return withTag(stash[key], key) }
+
+// withTag returns the argument value `v`. A [TagFunc] is wrapped, so that it
+// is called with `tag` – its stash key or its dotted name – as when it is
+// the value of a placeholder, and not with the text of the call it is passed
+// to. Any other value is returned as it is.
+func withTag(v any, tag string) any {
 	if tf, ok := v.(TagFunc); ok {
-		return TagFunc(func(w io.Writer, _ string) (int, error) { return tf(w, key) })
+		return TagFunc(func(w io.Writer, _ string) (int, error) { return tf(w, tag) })
 	}
 	return v
 }
@@ -343,7 +351,7 @@ func parseArgument(content string, expr ast.Expr, c *call, i int) (argument, err
 	case *ast.CallExpr:
 		return callArgument(content, e)
 	case *ast.SelectorExpr:
-		return argument{}, fmt.Errorf("dot notation is not supported yet: %s", source(content, e))
+		return fieldArgument(content, e)
 	default:
 		return argument{}, notAllowed(content, e)
 	}
@@ -377,8 +385,28 @@ func callArgument(content string, ce *ast.CallExpr) (argument, error) {
 	return argument{kind: argCall, call: c}, nil
 }
 
+// fieldArgument makes an argument from a dotted name (see [newField]). Two
+// mistakes have errors of their own: more than one dot (a.b.c), and true,
+// false or nil before the dot.
+func fieldArgument(content string, e *ast.SelectorExpr) (argument, error) {
+	if _, ok := e.X.(*ast.SelectorExpr); ok {
+		return argument{}, fmt.Errorf("only one level of dot notation is supported: %s", source(content, e))
+	}
+	if x, ok := e.X.(*ast.Ident); ok {
+		if _, isLiteral := nameValue(x.Name); isLiteral {
+			return argument{}, fmt.Errorf("%s is a literal and has no fields: %s", x.Name, source(content, e))
+		}
+	}
+	f := newField(e)
+	if f == nil {
+		return argument{}, notAllowed(content, e)
+	}
+	return argument{kind: argField, text: f.text, field: f}, nil
+}
+
 // notAllowed returns the error for an expression, which is not allowed in a
-// call: anything else than stash keys, literals (see [parseLiteral]) and calls.
+// call: anything else than stash keys, dotted names (see [field]), literals
+// (see [parseLiteral]) and calls.
 // For a negation (!a) it tells what to write instead.
 func notAllowed(content string, n ast.Node) error {
 	if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.NOT {
@@ -386,7 +414,7 @@ func notAllowed(content string, n ast.Node) error {
 		return fmt.Errorf("%s is not allowed in a call; write Unless(%s, …) instead of If(!%s, …), IfElse(%s, <b>, <a>) instead of IfElse(!%s, <a>, <b>)",
 			source(content, n), x, x, x, x)
 	}
-	return fmt.Errorf("%s is not allowed in a call; only stash keys, strings, numbers, true, false, nil and calls are",
+	return fmt.Errorf("%s is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are",
 		source(content, n))
 }
 

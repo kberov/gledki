@@ -114,6 +114,24 @@ func Example_literals() {
 	// <p>3 of 10</p>
 }
 
+// exampleUser is a struct, as a program may have for its users.
+type exampleUser struct {
+	FirstName string
+	Enabled   bool
+}
+
+// With dot notation a tag writes a field of a struct in the stash, and a call
+// takes it as an argument.
+func Example_fields() {
+	tpls := newExamples()
+	// examples/fields.htm:
+	// <b>${user.FirstName}</b>${If(user.Enabled, ` ✓`)}
+	_, _ = tpls.Exec(os.Stdout, "examples/fields", gl.Stash{
+		"user": &exampleUser{FirstName: "Ana", Enabled: true}})
+	// Output:
+	// <b>Ana</b> ✓
+}
+
 // Selected is registered in init() of this file:
 //
 //	func init() {

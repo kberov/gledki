@@ -68,14 +68,17 @@ condition cannot be negated in a template), Exec (it executes another template
 file with the same stash, like [Gledki.Exec]) and Set (${Set(`key`, value)}
 writes the value under key in the stash and returns nothing).
 
-The condition of If, IfElse and Unless must be a bool in the stash, or true or
-false. Any other value from the stash (also a missing key) panics, and the
-panic names the template (with the chain of Exec calls), the call and the
-argument; any other literal is a compile error.
+The condition of If, IfElse and Unless must be a bool in the stash, a bool
+field of a struct in it, or true or false. Any other value from the stash or a
+field (also a missing one) panics, and the panic names the template (with the
+chain of Exec calls), the call and the argument; any other literal is a compile
+error.
 
 An argument is one of:
 
   - a stash key (IsUserSignedIn): its value from the stash;
+  - a dotted name: the value of a field of a struct in the stash, for example
+    ${If(user.Enabled, user.FirstName)} (see Dot notation);
   - a literal: a string in backticks or double quotes ("partials/form"), an
     integer or a float, also a negative one (3, -1.5), or true, false or nil
     (see Literals);
@@ -86,13 +89,13 @@ An argument is one of:
     when showForm is true, so only then is the form executed.
 
 Nothing else is allowed: no operators (only a minus right before a number is
-part of the number), no characters ('a'), no dot notation in arguments yet. The
-logic stays in Go; the template only calls. The tag content is parsed with
-[go/parser.ParseExpr] once, when the template is compiled; a wrong call of a
-builtin is a compile error with the template file and the line, and a call of
-an unknown function stays a placeholder and is logged as a warning. When the
-template is executed, the stash wins: if it has a key equal to the tag content,
-its value is written, and the call does not run.
+part of the number) and no characters ('a'). The logic stays in Go; the
+template only calls. The tag content is parsed with [go/parser.ParseExpr] once,
+when the template is compiled; a wrong call of a builtin is a compile error
+with the template file and the line, and a call of an unknown function stays a
+placeholder and is logged as a warning. When the template is executed, the
+stash wins: if it has a key equal to the tag content, its value is written, and
+the call does not run.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
@@ -107,8 +110,9 @@ A value is written, when it is a string, a []byte, an integer (int, int8 to
 int64, uint, uint8 to uint64), a float (float32 or float64) or a [TagFunc]; nil
 writes nothing. A value of any other type panics, also a bool and a type of the
 program, such as `type Cents int64`. This is true for the values in the stash,
-for the fields of the structs in it (see Dot notation), for the results of
-calls and for the arguments, which [If], [IfElse] and [Unless] write.
+for the fields of the structs in it, written by tags (see Dot notation), for
+the results of calls and for the arguments, which [If], [IfElse] and [Unless]
+write.
 
 Integers are written in decimal. A byte is a uint8 and a rune is an int32, so
 they are written as numbers too. Floats are written in the shortest exact form,
@@ -125,7 +129,7 @@ execute with fasttemplate, which panics with a number.
 # Dot notation
 
 When a struct or a pointer to a struct is in the stash, a tag can write its
-fields:
+fields, and a call can take them as arguments:
 
 	type User struct {
 		FirstName     string
@@ -133,10 +137,11 @@ fields:
 		LoginPassword string
 	}
 
-	stash := gledki.Stash{"user": &User{FirstName: "Ana"}}
+	stash := gledki.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
 
-Then <b>${user.FirstName}</b> writes <b>Ana</b>. Only [Gledki.Exec] (and
-[Gledki.Execute]) write fields. For [Gledki.FtExec] and its siblings
+Then <b>${user.FirstName}</b> writes <b>Ana</b>, and
+${If(user.Enabled, user.FirstName)} writes Ana. Only [Gledki.Exec] (and
+[Gledki.Execute]) use fields. For [Gledki.FtExec] and its siblings
 user.FirstName is only a key.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
@@ -146,19 +151,33 @@ may be only after the dot. All this is removed, when the template is compiled:
 ${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
 removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
 version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files after an update. Any other
-tag, also with more dots (${a.b.c}), is an ordinary placeholder. The directives
-`include` and `wrapper` come first, so ${include .X} includes the file .X.
+the compiled file is deleted, so delete these files after an update.
 
-The value is taken in this order, when the tag is written:
+In the arguments of a call the spaces stay in the text of the call, which the
+messages show, but the name is the same: in ${If(u, user . FirstName)} it is
+user.FirstName.
 
-  - When the stash has a key with the whole name ("user.FirstName"), its value
-    is written, also when it is nil.
-  - Otherwise the field of the struct under the key user is written. The struct
-    can be a value or a pointer, but not a pointer to a pointer. Because it is
-    read when the tag is written, a value, which a call before it has put under
-    user, is seen, also in the templates executed with Exec.
-  - Otherwise nothing is written, as for a missing key. This is so, when the
+There is only one dot. Any other tag, also with more dots (${a.b.c}), is an
+ordinary placeholder. As arguments, more dots are a compile error, and so are
+nil.X, true.X and false.X, because nil, true and false are literals there:
+
+	template file /path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
+
+The directives `include` and `wrapper` come first, so ${include .X} includes
+the file .X.
+
+The value is taken in this order, when the tag is written or when the call
+runs:
+
+  - When the stash has a key with the whole name ("user.FirstName"), it is the
+    value of this key, also when it is nil.
+  - Otherwise it is the field of the struct under the key user. The struct can
+    be a value or a pointer, but not a pointer to a pointer. Because it is read
+    only then, a value, which a call before it has put under user, is seen,
+    also in the templates executed with Exec. A call kept with Set reads the
+    field each time it runs.
+  - Otherwise there is no value. A tag writes nothing, and an argument is nil,
+    as for a missing key. So a missing condition panics. This is so, when the
     stash is nil or has no key user, when the value under it is nil, a nil
     pointer, a map or anything else but a struct, when the struct has no such
     field or the field is not exported, when two embedded structs on the same
@@ -167,14 +186,22 @@ The value is taken in this order, when the tag is written:
     known, when the template is compiled.
 
 Calling methods is not supported yet. Only fields are looked for, so for a
-method nothing is written. The fields of embedded structs work as in Go:
+method there is no value. The fields of embedded structs work as in Go:
 ${user.ID} also writes the field ID of a struct, which is embedded in the
 struct under user.
 
-A field is written as a value in the stash is (see Values). So a bool, a type
-of the program and a pointer (*string) panic, and a nil interface writes
-nothing. A [TagFunc] is called with the whole name (user.Body) as its tag. A nil
-TagFunc panics, also when it is a field, which the program has not set.
+In a tag a field is written as a value in the stash is (see Values). So a bool,
+a type of the program and a pointer (*string) panic, and a nil interface writes
+nothing. A [TagFunc] is called with the whole name (user.Body) as its tag. A
+nil TagFunc panics, also when it is a field, which the program has not set.
+
+As an argument a field keeps its own type and value, and nothing is converted.
+Its type is checked when the call runs, as for a value from the stash: a bool
+can be a condition, and a field of `type Code string` fits a parameter of type
+Code. For a field of an interface type the argument is the value in it. A
+TagFunc is called with the whole name as its tag here too. A function can also
+take the whole struct: for ${Badge(user)} its parameter is a *User, when the
+stash has a pointer.
 
 A template can write any exported field of a struct in the stash:
 ${user.LoginPassword} writes the password. Gledki reads only the fields, which
@@ -186,7 +213,8 @@ allowed fields, or only the needed values in the stash:
 	stash := gledki.Stash{"user": PublicUser{FirstName: user.FirstName}}
 
 Fields are not escaped, as no other value is. Escape them in Go, before they go
-in the stash.
+in the stash, or with a function, which the program registers (see Functions
+of the user), for example ${Escape(user.FirstName)}.
 
 Gledki does not change the stash for a dotted name, and never changes the
 struct, but it reads the struct during the execution. Many executions may read
@@ -196,22 +224,24 @@ a data race, as anywhere in Go. Each execution still needs its own stash.
 The place of a field is looked for by name once and is remembered for the last
 type under the key. When structs of different types take turns under one key,
 it is looked for each time, which is slower. The same is true, when
-[CacheTemplates] is false. A string and a []byte are written without an
-allocation. For a value, which is written many times, a key of its own is
-cheaper:
+[CacheTemplates] is false. A tag writes a string and a []byte without an
+allocation. As an argument, a string field from a pointer to a struct usually
+costs one allocation each time the call runs, and a bool costs none. For a
+value, which is used many times, a key of its own is cheaper:
 
 	stash["firstName"] = user.FirstName
 
 The names are read as in Go, but these things are different:
 
-  - A missing value or field, or a nil pointer, writes nothing. In Go it is a
-    compile error or a panic.
+  - A missing value or field, or a nil pointer, writes nothing, or is nil as an
+    argument. In Go it is a compile error or a panic.
   - A stash key with the whole name comes first.
   - Methods are not supported, and they do not hide fields. In Go a method hides
     a field with the same name, which is embedded deeper, and on the same level
-    the name is ambiguous. Here the field is written.
+    the name is ambiguous. Here the field is used.
   - There is only one dot, and there are no parentheses around the names.
-  - In ${nil.X}, ${true.X} and ${false.X} the first name is a stash key.
+  - In the tags ${nil.X}, ${true.X} and ${false.X} the first name is a stash
+    key.
 
 # Literals
 
@@ -232,9 +262,10 @@ nil for a string:
 
 	If(`signedIn`, name): argument 1: `signedIn` does not fit bool
 
-So nothing is converted at execution time. The values from the stash are not
-known before that: their types are checked when the call runs, and they are
-never converted. An int from the stash panics for an int64 parameter.
+So nothing is converted at execution time. The values from the stash and the
+fields are not known before that: their types are checked when the call runs,
+and they are never converted. An int from the stash panics for an int64
+parameter.
 
 For a parameter of type TagFunc nil is a nil TagFunc. Calling it panics, and so
 does returning it as the result, because it is called to be written. So a
@@ -249,7 +280,8 @@ be a condition.
 # How a call runs
 
 When the execution reaches a call tag, three things happen. First the arguments
-get their values: a stash key its value, a literal its ready value and a nested
+get their values: a stash key its value, a dotted name the value of the field
+(or of the key with the whole name), a literal its ready value and a nested
 call a TagFunc, which runs that call. Then the function is called with these
 values. Last, its result is written at the place of the tag, as a stash value
 is (see Values): a TagFunc is called with the writer. If, IfElse and Unless
@@ -639,8 +671,7 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 // cleaning them (for example `rm *.htmc`) removes a temporary file, which was
 // left after a crash, too.
 // TODO: Decide whether the file has to contain also a private stash of the
-// template (for example as a gob), with ways to resolve `execute` directives
-// at execution time.
+// template (for example as a gob).
 func (t *Gledki) storeCompiled(fullPath, text string) {
 	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
 	compiledPath := fullPath + CompiledSuffix

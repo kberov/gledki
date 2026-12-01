@@ -16,6 +16,8 @@ import (
 // compiled, and the place of the field is found once for a type. So the
 // execution has only to read the field. A field is shared by all executions
 // of its template, so it is always used through a pointer and never copied.
+// A tag writes it with [field.write]; an argument of a call takes its value
+// with [field.value].
 type field struct {
 	text string // the whole name without spaces: key + "." + name
 	key  string // the stash key
@@ -111,10 +113,13 @@ func (f *field) indexIn(typ reflect.Type) []int {
 	return p.index
 }
 
-// The types of the fields, which [field.write] writes directly.
+// The types of the fields, which do not need [reflect.Value.Interface]:
+// [field.write] writes a string and a []byte directly, and [field.value]
+// returns a bool directly.
 var (
 	stringType = reflect.TypeFor[string]()
 	bytesType  = reflect.TypeFor[[]byte]()
+	boolType   = reflect.TypeFor[bool]()
 )
 
 // write writes the field from `stash` to `w` like [writeValue], but without
@@ -133,4 +138,29 @@ func (f *field) write(w io.Writer, stash Stash) (int, error) {
 		return w.Write(v.Bytes())
 	}
 	return writeValue(w, f.text, v.Interface())
+}
+
+// value returns the value of the dotted name in `stash` for an argument of a
+// call. As for a tag, a stash key with the whole name comes first, also with a
+// nil value. Otherwise it is the field with its own type, and for a field of
+// an interface type the value in it. When there is no value, it is nil, as for
+// a missing key. A [TagFunc] gets the whole name as its tag (see [withTag]).
+//
+// The arguments of all calls are in one []any. From a pointer to a struct
+// [reflect.Value.Interface] always copies the value in the heap, so a string
+// is an allocation here, unlike in [field.write]. A bool is usually a
+// condition, so it does not go through Interface: Go puts a bool in an `any`
+// without an allocation.
+func (f *field) value(stash Stash) any {
+	if v, ok := stash[f.text]; ok {
+		return withTag(v, f.text)
+	}
+	v, ok := f.find(stash)
+	if !ok {
+		return nil
+	}
+	if v.Type() == boolType {
+		return v.Bool()
+	}
+	return withTag(v.Interface(), f.text)
 }

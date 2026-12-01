@@ -11,8 +11,8 @@ import (
 	"github.com/labstack/gommon/log"
 )
 
-// describe prints the call `c` for the tests: If(key:a, lit:x), nested calls
-// in the same way; "" for nil.
+// describe prints the call `c` for the tests: If(key:a, lit:x, field:a.X),
+// nested calls in the same way; "" for nil.
 func describe(c *call) string {
 	if c == nil {
 		return ""
@@ -26,6 +26,8 @@ func describe(c *call) string {
 			parts[i] = "lit:" + a.text
 		case argCall:
 			parts[i] = describe(a.call)
+		case argField:
+			parts[i] = "field:" + a.text
 		}
 	}
 	return c.name + "(" + strings.Join(parts, ", ") + ")"
@@ -59,11 +61,18 @@ var parseCallCases = []parseCallCase{
 	{"If(true, nil)", "If(lit:true, lit:nil)", ""},
 	{"Set(a, -1.5)", "Set(key:a, lit:-1.5)", ""},
 	{"If(True, b)", "If(key:True, key:b)", ""},
-	{"If(a, 'x')", "", "'x' is not allowed in a call; only stash keys, strings, numbers, true, false, nil and calls are"},
-	{"If(a, +3)", "", "+3 is not allowed in a call; only stash keys, strings, numbers, true, false, nil and calls are"},
+	{"If(a, 'x')", "", "'x' is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are"},
+	{"If(a, +3)", "", "+3 is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are"},
 	{"If(a, --3)", "", "cannot parse"},
 	{"true", "", ""},
-	{"If(a, inv.Total)", "", "dot notation is not supported yet: inv.Total"},
+	{"If(a, inv.Total)", "If(key:a, field:inv.Total)", ""},
+	{"If(a, inv .  Total)", "If(key:a, field:inv.Total)", ""},
+	{"If(a, x.y.z)", "", "only one level of dot notation is supported: x.y.z"},
+	{"If(a, nil.X)", "", "nil is a literal and has no fields: nil.X"},
+	{"If(a, true.X)", "", "true is a literal and has no fields: true.X"},
+	{"If(a, false.X)", "", "false is a literal and has no fields: false.X"},
+	{"If(a, (b).X)", "", "(b).X is not allowed in a call"},
+	{"If(!u.Enabled, b)", "", "write Unless(u.Enabled, …) instead of If(!u.Enabled, …)"},
 	{"IfElse(a, `", "", "cannot parse"},
 	{"(If(a, `x`))", "", "(If(a, `x`)): a call of a builtin must be the whole tag content"},
 	{"If(a, `x`).Y", "", "a call of a builtin must be the whole tag content"},
@@ -112,6 +121,8 @@ var compileCallErrorCases = []struct{ name, page, want string }{
 	{"number as a key of Set", "${Set(3, u)}", "Set(3, u): argument 1: 3 does not fit string"},
 	{"number too large", "${If(u, 1e1000000000)}",
 		"If(u, 1e1000000000): argument 2: cannot read 1e1000000000"},
+	{"two levels", "\n${If(a.b.c, `x`)}",
+		"page.htm, line 2: only one level of dot notation is supported: a.b.c"},
 	{"string for bytes", "${Raw(`text`)}", "Raw(`text`): argument 1: `text` does not fit []uint8"},
 }
 

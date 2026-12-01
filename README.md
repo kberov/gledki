@@ -99,21 +99,23 @@ values have to be prepared in Go:
 ${If(showForm, Exec(`partials/form`))}
 ${Set(`title`, `Books`)}${Exec(`partials/head`)}
 ${Set(`showCount`, true)}${If(showCount, count)} of ${IfElse(full, 10, 5)}
+${If(user.Enabled, user.FirstName)}
 ```
 
 - `If`, `IfElse` and `Unless` write one of their arguments; the condition must
-  be a bool in the stash, or `true` or `false`. A template cannot negate a
-  condition, so use `Unless(a, …)` instead of `If(!a, …)`.
+  be a bool in the stash or a bool field, or `true` or `false`. A template
+  cannot negate a condition, so use `Unless(a, …)` instead of `If(!a, …)`.
 - `Exec` executes another template file with the same stash.
 - `Set` writes a value in the stash; the tags after it and the templates
   executed with `Exec` after it see the value.
-- An argument is a stash key, a literal or a nested call. A literal is a
-  string, a number (also negative) or `true`, `false` or `nil`, which mean the
-  same as in Go and are never stash keys as arguments. It gets the type of its
-  parameter when the template is compiled, so nothing is converted at
-  execution; one, which does not fit, is a compile error. Values from the stash
-  are not converted. A nested call runs only when it is written, so above the
-  form is executed only when `showForm` is true.
+- An argument is a stash key, a field of a struct in the stash (see Dot
+  notation), a literal or a nested call. A literal is a string, a number (also
+  negative) or `true`, `false` or `nil`, which mean the same as in Go and are
+  never stash keys as arguments. It gets the type of its parameter when the
+  template is compiled, so nothing is converted at execution; one, which does
+  not fit, is a compile error. Values from the stash and fields are not
+  converted. A nested call runs only when it is written, so the file
+  `partials/form.htmc` above is executed only when `showForm` is true.
 
 A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float;
 `nil` writes nothing. Floats are written in the shortest form (2.50 as 2.5), so
@@ -153,14 +155,14 @@ so a stash must not be shared by executions, which run at the same time.
 ## Dot notation
 
 When a struct or a pointer to a struct is in the stash, a tag can write its
-fields:
+fields, and a call can take them as arguments:
 
 ```go
-stash := gl.Stash{"user": &User{FirstName: "Ana"}}
+stash := gl.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
 ```
 
 ```html
-<b>${user.FirstName}</b>
+<b>${user.FirstName}</b>${If(user.Enabled, ` ✓`)}
 ```
 
 - The names are read as in Go, with spaces allowed around the dot. Fields of
@@ -168,9 +170,11 @@ stash := gl.Stash{"user": &User{FirstName: "Ana"}}
   supported yet.
 - A key with the whole name (`"user.FirstName"`) in the stash comes first.
 - When the value, the field or the struct is missing, or the pointer is nil,
-  nothing is written. So a wrong name is not reported.
-- A field is written as any other value: a bool, a named type and a pointer
-  (`*string`) panic. Fields are not escaped.
+  nothing is written, and an argument is nil, so a missing condition panics. A
+  wrong name is not reported when the template is compiled.
+- A tag writes a field as any other value: a bool, a named type and a pointer
+  (`*string`) panic. An argument keeps its type, so a field of type bool can be
+  a condition. Fields are not escaped.
 - **A template can write any exported field of a struct in the stash:
   `${user.LoginPassword}` writes the password.** Only the fields named in the
   templates are read, but the programmer is responsible for what is put in the
@@ -191,13 +195,14 @@ Gledki, text/template and html/template (i5-6300U, Go 1.27.4):
 
 | page                         | Gledki           | text/template      | html/template      |
 |------------------------------|------------------|--------------------|--------------------|
-| 20 values                    | 0.77µs, 0 allocs | 6.2µs, 42 allocs   | 21.2µs, 142 allocs |
-| 20 numbers                   | 1.6µs, 20 allocs | 6.7µs, 42 allocs   | 23.9µs, 162 allocs |
-| 20 choices (`IfElse`)        | 2.3µs, 1 alloc   | 4.6µs, 42 allocs   | 4.5µs, 42 allocs   |
-| 20 calls of a function       | 3.7µs, 1 alloc   | 20.6µs, 102 allocs | 38.3µs, 182 allocs |
-| 5 parts with `Exec`          | 1.3µs, 1 alloc   | 2.8µs, 22 allocs   | 6.6µs, 47 allocs   |
-| 5 parts with `Exec` and `If` | 1.9µs, 6 allocs  | 3.7µs, 32 allocs   | 7.6µs, 57 allocs   |
-| 5 parts with `include`       | 0.26µs, 0 allocs | 2.7µs, 22 allocs   | 6.7µs, 47 allocs   |
+| 20 values                    | 0.71µs, 0 allocs | 5.8µs, 42 allocs   | 19.2µs, 142 allocs |
+| 20 numbers                   | 1.5µs, 20 allocs | 6.2µs, 42 allocs   | 22.3µs, 162 allocs |
+| 20 fields of a struct        | 2.3µs, 0 allocs  | 10.4µs, 62 allocs  | 23.9µs, 162 allocs |
+| 20 choices (`IfElse`)        | 2.2µs, 1 alloc   | 4.2µs, 42 allocs   | 4.3µs, 42 allocs   |
+| 20 calls of a function       | 3.5µs, 1 alloc   | 19.3µs, 102 allocs | 34.6µs, 182 allocs |
+| 5 parts with `Exec`          | 1.2µs, 1 alloc   | 2.6µs, 22 allocs   | 6.2µs, 47 allocs   |
+| 5 parts with `Exec` and `If` | 1.9µs, 6 allocs  | 3.9µs, 32 allocs   | 7.9µs, 57 allocs   |
+| 5 parts with `include`       | 0.26µs, 0 allocs | 2.6µs, 22 allocs   | 6.2µs, 47 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt

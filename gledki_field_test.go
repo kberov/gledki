@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/valyala/bytebufferpool"
 )
 
 // The struct types below are as a program may have them.
@@ -63,6 +65,9 @@ func swapUser(s Stash) string {
 	s["user"] = &person{FirstName: "Boris"}
 	return ""
 }
+
+// badge gets the whole struct under a key.
+func badge(_ Stash, p *person) string { return "badge:" + p.FirstName }
 
 // parseFieldCase is one case of [TestParseField]: the content of a tag and the
 // text of the dotted name in it, or "", when it is not a dotted name.
@@ -210,6 +215,9 @@ var fieldTagCases = []callCase{
 	{name: "included", files: map[string]string{
 		"page.htm": "[${include p}]", "p.htm": "${user.FirstName}"},
 		stash: withPerson(), want: "[Ana]"},
+	{name: "a directive comes first", files: map[string]string{
+		"page.htm": "[${include .X}]", ".X.htm": "included"},
+		stash: Stash{"include": struct{ X string }{"field"}}, want: "[included]"},
 	{name: "in a wrapper", files: map[string]string{
 		"page.htm": "${wrapper w}\nX", "w.htm": "${ user . FirstName }:${content}"},
 		stash: withPerson(), want: "Ana:X"},
@@ -243,27 +251,28 @@ func execTo(tb testing.TB, tpls *Gledki, stash Stash) string {
 // TestFieldsFromCompiledFile checks that a dotted name works also when the
 // compiled template is read from the compiled file. A compiled file of an
 // older version may have spaces around the dot: such a tag stays a
-// placeholder, until the compiled file is deleted.
+// placeholder, until the compiled file is deleted. A call with such an
+// argument works, because the calls are parsed again.
 func TestFieldsFromCompiledFile(t *testing.T) {
 	root := t.TempDir()
-	writeFiles(t, root, page("${ user . FirstName }"))
+	writeFiles(t, root, page("${ user . FirstName }|${If(true, user . FirstName)}"))
 	exec := func() string { return execTo(t, newIn(t, root, tagsPair), withPerson()) }
 	for _, when := range []string{"first", "from the compiled file"} {
-		if got := exec(); got != "Ana" {
+		if got := exec(); got != "Ana|Ana" {
 			t.Fatalf("%s: got %q", when, got)
 		}
 	}
 	compiledFile := newIn(t, root, tagsPair).toFullPath("page") + CompiledSuffix
-	if err := os.WriteFile(compiledFile, []byte("[${user . FirstName}]"), 0o600); err != nil {
+	if err := os.WriteFile(compiledFile, []byte("[${user . FirstName}|${If(true, user . FirstName)}]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := exec(); got != "[]" {
+	if got := exec(); got != "[|Ana]" {
 		t.Fatalf("from an older compiled file: got %q", got)
 	}
 	if err := os.Remove(compiledFile); err != nil {
 		t.Fatal(err)
 	}
-	if got := exec(); got != "Ana" {
+	if got := exec(); got != "Ana|Ana" {
 		t.Fatalf("compiled again: got %q", got)
 	}
 }
@@ -275,30 +284,30 @@ func TestFieldWithoutCache(t *testing.T) {
 	t.Cleanup(func() { CacheTemplates = old })
 	CacheTemplates = false
 	root := t.TempDir()
-	writeFiles(t, root, page("${user.FirstName}"))
+	writeFiles(t, root, page("${user.FirstName}|${If(true, user . FirstName)}"))
 	tpls := newIn(t, root, tagsPair)
 	for range 2 {
-		if got := execTo(t, tpls, withPerson()); got != "Ana" {
+		if got := execTo(t, tpls, withPerson()); got != "Ana|Ana" {
 			t.Fatalf("got %q", got)
 		}
 	}
 }
 
-// TestFieldTypesChange checks that a tag writes the right field, when the
-// type under its key changes, also to a type without the field and back.
+// TestFieldTypesChange checks that a tag and a call use the right field, when
+// the type under its key changes, also to a type without the field and back.
 func TestFieldTypesChange(t *testing.T) {
 	root := t.TempDir()
-	writeFiles(t, root, page("[${user.FirstName}]"))
+	writeFiles(t, root, page("[${user.FirstName}|${If(true, user.FirstName)}]"))
 	tpls := newIn(t, root, tagsPair)
 	for i, c := range []struct {
 		user any
 		want string
 	}{
-		{newPerson(), "[Ana]"},
-		{&other{FirstName: "O"}, "[O]"},
-		{&contact{}, "[]"},
-		{newPerson(), "[Ana]"},
-		{&contact{}, "[]"},
+		{newPerson(), "[Ana|Ana]"},
+		{&other{FirstName: "O"}, "[O|O]"},
+		{&contact{}, "[|]"},
+		{newPerson(), "[Ana|Ana]"},
+		{&contact{}, "[|]"},
 	} {
 		if got := execTo(t, tpls, Stash{"user": c.user}); got != c.want {
 			t.Errorf("execution %d with %T: got %q, want %q", i+1, c.user, got, c.want)
@@ -369,10 +378,10 @@ func TestFieldAllocs(t *testing.T) {
 // but each execution has its own stash.
 func TestFieldsConcurrent(t *testing.T) {
 	root := t.TempDir()
-	writeFiles(t, root, page("[${user.FirstName}]"))
+	writeFiles(t, root, page("[${user.FirstName}|${If(true, user.FirstName)}]"))
 	tpls := newIn(t, root, tagsPair)
 	users := []any{newPerson(), &other{FirstName: "O"}}
-	wants := []string{"[Ana]", "[O]"}
+	wants := []string{"[Ana|Ana]", "[O|O]"}
 	var wg sync.WaitGroup
 	for i := range 40 {
 		wg.Go(func() {
@@ -387,4 +396,158 @@ func TestFieldsConcurrent(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// fieldArgumentCases are the cases of [TestFieldArguments].
+var fieldArgumentCases = []callCase{
+	{name: "written", files: page("[${If(u, user.FirstName)}]"), stash: userStash(), want: "[Ana]"},
+	{name: "condition", files: page("[${If(user.Enabled, `x`)}]"), stash: userStash(), want: "[x]"},
+	{name: "own type", files: page("${Type(user.ID)}|${Type(user.Code)}"),
+		stash: userStash(), want: "int64 12345|gledki.code GB"},
+	{name: "a named type fits its parameter", files: page("${Label(user.Code)}"),
+		stash: userStash(), want: "label:GB"},
+	{name: "an interface gives its value", files: page("${Type(user.Extra)}"),
+		stash: userStash(), want: "string extra"},
+	{name: "a nil interface gives nil", files: page("${Type(user.Extra)}"),
+		stash: Stash{"user": &person{}}, want: "<nil> <nil>"},
+	{name: "a wrong type panics", files: page("${Keep(`a`, user.FirstName)}"),
+		stash: userStash(), panics: "argument 2 (user.FirstName) is string, not int64"},
+	{name: "TagFunc gets the whole name", files: page("[${If(u, user.Body)}]"),
+		stash: userStash(), want: "[user.Body]"},
+	// where the value comes from
+	{name: "the whole key wins", files: page("[${If(u, user.FirstName)}]"),
+		stash: Stash{"u": true, "user": newPerson(), "user.FirstName": "key"}, want: "[key]"},
+	{name: "the whole key is nil", files: page("[${If(u, user.FirstName)}]"),
+		stash: Stash{"u": true, "user": newPerson(), "user.FirstName": nil}, want: "[]"},
+	{name: "a TagFunc under the whole key", files: page("[${If(u, user.FirstName)}]"),
+		stash: Stash{"u": true, "user.FirstName": writeTag}, want: "[user.FirstName]"},
+	{name: "the whole key with spaces in the call", files: page("[${If(u, user . FirstName)}]"),
+		stash: Stash{"u": true, "user.FirstName": "key"}, want: "[key]"},
+	{name: "Cyrillic", files: page("[${If(u, потребител.Име)}]"),
+		stash: Stash{"u": true, "потребител": cyrillic{"Ана"}}, want: "[Ана]"},
+	{name: "a struct, not a pointer", files: page("[${If(u, user.FirstName)}]"),
+		stash: Stash{"u": true, "user": *newPerson()}, want: "[Ana]"},
+	{name: "the struct still reaches a function", files: page("${Badge(user)} ${user.FirstName}"),
+		stash: userStash(), want: "badge:Ana Ana"},
+	{name: "nested", files: page("[${If(u, If(user.Enabled, user.FirstName))}]"),
+		stash: userStash(), want: "[Ana]"},
+	{name: "kept with Set", files: page("${Set(`x`, If(u, user.FirstName))}${x}${SwapUser()} ${x}"),
+		stash: userStash(), want: "Ana Boris"},
+	{name: "in Exec", files: map[string]string{
+		"page.htm": "${Exec(`p`)}", "p.htm": "${If(user.Enabled, user.FirstName)}"},
+		stash: userStash(), want: "Ana"},
+	// embedded structs
+	{name: "embedded", files: page("[${If(u, user.Email)}]"), stash: userStash(), want: "[ana@example.com]"},
+	{name: "through an embedded pointer", files: page("[${If(u, user.City)}]"),
+		stash: Stash{"u": true, "user": &person{address: &address{"Sofia"}}}, want: "[Sofia]"},
+	{name: "a method does not hide a field", files: page("[${If(u, t.Email)}]"),
+		stash: Stash{"u": true, "t": titled{contact{"field"}}}, want: "[field]"},
+	// no value
+	{name: "a missing condition panics", files: page("${If(user.Enabled, `x`)}"), stash: Stash{},
+		panics: "template \"page\": If(user.Enabled, `x`): argument 1 (user.Enabled) is <nil>, not bool"},
+}
+
+// userStash returns a stash with a true condition `u` and a new person under
+// the key `user`.
+func userStash() Stash { return Stash{"u": true, "user": newPerson()} }
+
+// TestFieldArguments checks dotted names as arguments of calls.
+func TestFieldArguments(t *testing.T) { runCallCases(t, fieldArgumentCases) }
+
+// missingFieldCase is one case of [TestFieldArgumentMissing]: an argument,
+// which has no value in the stash.
+type missingFieldCase struct {
+	name, arg string
+	stash     Stash
+}
+
+// missingFieldCases are the cases of [TestFieldArgumentMissing].
+var missingFieldCases = []missingFieldCase{
+	{"nil stash", "user.FirstName", nil},
+	{"missing key", "user.FirstName", Stash{}},
+	{"nil", "user.FirstName", Stash{"user": nil}},
+	{"nil pointer", "user.FirstName", Stash{"user": (*person)(nil)}},
+	{"a pointer to a pointer", "user.FirstName", Stash{"user": pointer(newPerson())}},
+	{"a string under the key", "user.FirstName", Stash{"user": "Ana"}},
+	{"a map under the key", "user.FirstName", Stash{"user": Stash{"FirstName": "Ana"}}},
+	{"no such field", "user.FristName", withPerson()},
+	{"not exported", "user.secret", withPerson()},
+	{"a method", "user.FullName", withPerson()},
+	{"nil embedded pointer", "user.City", withPerson()},
+	{"ambiguous", "t.X", Stash{"t": twins{left{"l"}, right{"r"}}}},
+}
+
+// TestFieldArgumentMissing checks that an argument without a value is nil.
+func TestFieldArgumentMissing(t *testing.T) {
+	for _, c := range missingFieldCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, page("${Type("+c.arg+")}"))
+			if got := execTo(t, newIn(t, root, tagsPair), c.stash); got != "<nil> <nil>" {
+				t.Fatalf("got %q", got)
+			}
+		})
+	}
+}
+
+// TestFieldArgumentAllocs checks what a field costs as an argument: one
+// allocation for a string from a pointer to a struct, because the arguments
+// are put in an `any`, and none for a bool.
+func TestFieldArgumentAllocs(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"string.htm":      "${If(u, name)}",
+		"stringfield.htm": "${If(u, user.FirstName)}",
+		"bool.htm":        "${If(u, `x`)}",
+		"boolfield.htm":   "${If(user.Enabled, `x`)}",
+	})
+	tpls, stash := newIn(t, root, tagsPair), userStash()
+	stash["name"] = "Ana"
+	allocs := func(path string) float64 {
+		if _, err := tpls.Exec(io.Discard, path, stash); err != nil {
+			t.Fatal(err)
+		}
+		return testing.AllocsPerRun(100, func() { _, _ = tpls.Exec(io.Discard, path, stash) })
+	}
+	if got := allocs("stringfield") - allocs("string"); got != 1 {
+		t.Errorf("a string field allocates %v times more than a key, want 1", got)
+	}
+	if got := allocs("boolfield") - allocs("bool"); got != 0 {
+		t.Errorf("a bool field allocates %v times more than a key, want 0", got)
+	}
+}
+
+// fieldBenchmark is one case of [BenchmarkField]: the template text and the
+// stashes, which the executions take in turns.
+type fieldBenchmark struct {
+	name, page string
+	stashes    []Stash
+}
+
+// fieldBenchmarks are the cases of [BenchmarkField].
+var fieldBenchmarks = []fieldBenchmark{
+	{"Once", "${user.FirstName}", []Stash{userStash()}},
+	{"Repeated", strings.Repeat("${user.FirstName}", 20), []Stash{userStash()}},
+	{"If", "${If(u, user.FirstName)}", []Stash{userStash()}},
+	{"Integer", "${user.ID}", []Stash{userStash()}},
+	{"TypesTakeTurns", "${user.FirstName}", []Stash{userStash(), {"user": &other{FirstName: "O"}}}},
+}
+
+// BenchmarkField measures dotted names in different uses.
+func BenchmarkField(b *testing.B) {
+	for _, c := range fieldBenchmarks {
+		b.Run(c.name, func(b *testing.B) {
+			root := b.TempDir()
+			writeFiles(b, root, page(c.page))
+			tpls := newIn(b, root, tagsPair)
+			var out bytebufferpool.ByteBuffer
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				out.Reset()
+				if _, err := tpls.Exec(&out, "page", c.stashes[i%len(c.stashes)]); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
