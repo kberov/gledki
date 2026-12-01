@@ -2,6 +2,7 @@ package gledki
 
 import (
 	"io"
+	"math"
 	"os"
 	"reflect"
 	"strings"
@@ -42,8 +43,34 @@ type (
 
 	cyrillic struct{ Име string }
 
-	// other has FirstName in another place than person.
+	// other has FirstName in another place than person, and its ID is a string.
 	other struct{ ID, FirstName string }
+
+	// numbers has a field of every type of number, which is written, and
+	// after them fields of types, which are not.
+	numbers struct {
+		Int     int
+		Int8    int8
+		Int16   int16
+		Int32   int32
+		Int64   int64
+		Uint    uint
+		Uint8   uint8
+		Uint16  uint16
+		Uint32  uint32
+		Uint64  uint64
+		Float32 float32
+		Float64 float64
+		Small   int
+
+		Cents   cents
+		Size    size
+		Ratio   ratio
+		Uintptr uintptr
+		Complex complex128
+	}
+
+	size uint
 )
 
 // FullName is a method: a template must not call it.
@@ -64,6 +91,15 @@ func newPerson() *person {
 func swapUser(s Stash) string {
 	s["user"] = &person{FirstName: "Boris"}
 	return ""
+}
+
+// newNumbers returns numbers with the smallest signed integers, the largest
+// unsigned ones, and floats, which show a wrong size or format. Small has a
+// text, which Go does not allocate.
+func newNumbers() *numbers {
+	return &numbers{Int: math.MinInt, Int8: math.MinInt8, Int16: math.MinInt16, Int32: math.MinInt32,
+		Int64: math.MinInt64, Uint: math.MaxUint, Uint8: math.MaxUint8, Uint16: math.MaxUint16,
+		Uint32: math.MaxUint32, Uint64: math.MaxUint64, Float32: 0.1, Float64: 1234567890.125, Small: 42}
 }
 
 // badge gets the whole struct under a key.
@@ -323,13 +359,13 @@ func TestFieldRemembersPlace(t *testing.T) {
 		user  any
 		found bool
 	}{{newPerson(), true}, {&contact{}, false}} {
-		_, ok := f.find(Stash{"user": c.user})
+		_, found := f.find(Stash{"user": c.user})
 		first := f.place.Load()
 		if first == nil || first.typ != reflect.TypeOf(c.user).Elem() {
 			t.Fatalf("%T: the place is not remembered: %v", c.user, first)
 		}
-		if ok != c.found || (first.index != nil) != c.found {
-			t.Errorf("%T: got %v and index %v, want found %v", c.user, ok, first.index, c.found)
+		if (found != nil) != c.found || (first.index != nil) != c.found || (first.write != nil) != c.found {
+			t.Errorf("%T: got %v and remembered %v, want found %v", c.user, found, first, c.found)
 		}
 		f.find(Stash{"user": c.user})
 		if f.place.Load() != first {
@@ -370,6 +406,87 @@ func TestFieldAllocs(t *testing.T) {
 		if got := testing.AllocsPerRun(100, func() { _, _ = tpls.Exec(io.Discard, "page", stash) }); got != 0 {
 			t.Errorf("%d times 3 fields: %v allocations, want 0", count, got)
 		}
+	}
+}
+
+// TestFieldNumbers checks that a tag writes a field of every type of number
+// as the same value from the stash, from a pointer and from a struct.
+func TestFieldNumbers(t *testing.T) {
+	n := newNumbers()
+	for _, name := range []string{"Int", "Int8", "Int16", "Int32", "Int64", "Uint", "Uint8", "Uint16",
+		"Uint32", "Uint64", "Float32", "Float64", "Small"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, page("${n."+name+"}|${value}"))
+			tpls := newIn(t, root, tagsPair)
+			value := reflect.ValueOf(n).Elem().FieldByName(name).Interface()
+			for _, under := range []any{n, *n} {
+				got := execTo(t, tpls, Stash{"n": under, "value": value})
+				field, want, _ := strings.Cut(got, "|")
+				if field == "" || field != want {
+					t.Errorf("%T: got %q, want %q", under, field, want)
+				}
+			}
+		})
+	}
+}
+
+// TestFieldOtherNumbers checks that a tag panics with a field of a named
+// number type, a uintptr and a complex number, as with such a value from the
+// stash.
+func TestFieldOtherNumbers(t *testing.T) {
+	for name, typ := range map[string]string{"Cents": "gledki.cents", "Size": "gledki.size",
+		"Ratio": "gledki.ratio", "Uintptr": "uintptr", "Complex": "complex128"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, page("${n."+name+"}"))
+			tpls := newIn(t, root, tagsPair)
+			msg := panicMessage(func() { _, _ = tpls.Exec(io.Discard, "page", Stash{"n": newNumbers()}) })
+			want := `tag="n.` + name + `" contains unexpected value type=` + typ + ". "
+			if !strings.Contains(msg, want) {
+				t.Fatalf("the panic must contain %q, got %q", want, msg)
+			}
+		})
+	}
+}
+
+// TestFieldOwnTypeChanges checks that a tag writes a field in the right way,
+// when the type of the field itself changes with the type of the struct.
+func TestFieldOwnTypeChanges(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, page("[${user.ID}]"))
+	tpls := newIn(t, root, tagsPair)
+	for i, c := range []struct {
+		user any
+		want string
+	}{
+		{newPerson(), "[12345]"},
+		{&other{ID: "text"}, "[text]"},
+		{&struct{ ID float32 }{0.1}, "[0.1]"},
+		{&struct{ ID any }{uint8(7)}, "[7]"},
+		{&contact{}, "[]"},
+		{newPerson(), "[12345]"},
+	} {
+		if got := execTo(t, tpls, Stash{"user": c.user}); got != c.want {
+			t.Errorf("execution %d with %T: got %q, want %q", i+1, c.user, got, c.want)
+		}
+	}
+}
+
+// TestFieldNumberAllocs checks that a tag allocates at most the text of a
+// number from a pointer to a struct: the number is not put in an `any`. Go has
+// the texts of small integers ready.
+func TestFieldNumberAllocs(t *testing.T) {
+	for name, want := range map[string]float64{"Small": 0, "Int64": 1, "Uint64": 1, "Float64": 1, "Float32": 1} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, page("${n."+name+"}"))
+			tpls, stash := newIn(t, root, tagsPair), Stash{"n": newNumbers()}
+			execTo(t, tpls, stash)
+			if got := testing.AllocsPerRun(100, func() { _, _ = tpls.Exec(io.Discard, "page", stash) }); got != want {
+				t.Errorf("%v allocations, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -530,6 +647,9 @@ var fieldBenchmarks = []fieldBenchmark{
 	{"Repeated", strings.Repeat("${user.FirstName}", 20), []Stash{userStash()}},
 	{"If", "${If(u, user.FirstName)}", []Stash{userStash()}},
 	{"Integer", "${user.ID}", []Stash{userStash()}},
+	{"Integers", strings.Repeat("${n.Int64}", 20), []Stash{{"n": newNumbers()}}},
+	{"SmallIntegers", strings.Repeat("${n.Small}", 20), []Stash{{"n": newNumbers()}}},
+	{"Floats", strings.Repeat("${n.Float64}", 20), []Stash{{"n": newNumbers()}}},
 	{"TypesTakeTurns", "${user.FirstName}", []Stash{userStash(), {"user": &other{FirstName: "O"}}}},
 }
 

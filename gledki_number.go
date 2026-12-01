@@ -3,7 +3,8 @@ package gledki
 import "strconv"
 
 // formatNumber returns the text of the number `v` as [writeValue] writes it.
-// `ok` is false, when `v` is not a number, which writeValue writes.
+// `ok` is false, when `v` is not a number, which writeValue writes. The fields
+// of structs are written in the same way, but directly (see [writerOf]).
 //
 // An integer is written in decimal. Note that a byte is a uint8 and a rune is
 // an int32, so 'a' is written as 97. A float is written in the shortest form,

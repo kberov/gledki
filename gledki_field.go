@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -26,17 +27,27 @@ type field struct {
 	place atomic.Pointer[place]
 }
 
-// place is where a [field] is in a struct type.
+// place is where a [field] is in a struct type, and how a tag writes it.
 //
-// Why a type of its own: the struct type and the place in it must be read and
-// changed together, because many goroutines execute one template. A place is
-// never changed after it is stored in [field.place]; another one replaces it.
+// Why a type of its own: the struct type and what is found for it must be read
+// and changed together, because many goroutines execute one template. A place
+// is never changed after it is stored in [field.place]; another one replaces
+// it.
 type place struct {
 	typ reflect.Type
 	// index is as in [reflect.StructField]. It is nil, when the type has no
 	// such exported field, so that this is remembered too.
 	index []int
+	// write writes the field. It is nil, when index is nil.
+	write fieldWriter
 }
+
+// fieldWriter writes the value `v` of the field `tag` to `w`.
+//
+// Why it exists: the type of a field is known as soon as its place is found.
+// So the way to write it is chosen only then (see [writerOf]), and not each
+// time it is written.
+type fieldWriter func(w io.Writer, tag string, v reflect.Value) (int, error)
 
 // parseField makes a field from the tag content `content`. It returns nil,
 // when Go does not read it as a name, a dot and a name. Only a content with a
@@ -68,77 +79,125 @@ func newField(expr ast.Expr) *field {
 	return &field{text: key.Name + "." + sel.Sel.Name, key: key.Name, name: sel.Sel.Name}
 }
 
-// find returns the field from `stash`. `ok` is false, when there is no value:
-// the stash has no struct or pointer to a struct under the key (also when the
-// pointer is nil), the struct has no such exported field, or the field comes
-// from an embedded struct through a nil pointer. It does not look for the
-// whole name in the stash.
-func (f *field) find(stash Stash) (v reflect.Value, ok bool) {
-	v = reflect.ValueOf(stash[f.key])
+// find returns the field from `stash` and its place. The place is nil, when
+// there is no value: the stash has no struct or pointer to a struct under the
+// key (also when the pointer is nil), the struct has no such exported field,
+// or the field comes from an embedded struct through a nil pointer. It does
+// not look for the whole name in the stash.
+func (f *field) find(stash Stash) (reflect.Value, *place) {
+	v := reflect.ValueOf(stash[f.key])
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	if v.Kind() != reflect.Struct {
-		return reflect.Value{}, false
+		return reflect.Value{}, nil
 	}
-	index := f.indexIn(v.Type())
-	if index == nil {
-		return reflect.Value{}, false
+	p := f.placeIn(v.Type())
+	if p.index == nil {
+		return reflect.Value{}, nil
 	}
-	v, err := v.FieldByIndexErr(index)
-	return v, err == nil
+	v, err := v.FieldByIndexErr(p.index)
+	if err != nil {
+		return reflect.Value{}, nil
+	}
+	return v, p
 }
 
-// indexIn returns where the field is in the struct type `typ` (see
-// [place.index]), or nil, when the type has no such exported field. It looks
-// for the field by name, which is slow, only when the type is not the last
-// one. So when two types take turns under one key, each execution pays for it.
+// placeIn returns the place of the field in the struct type `typ`, also when
+// the type has no such exported field (see [place.index]). It looks for the
+// field by name, which is slow, only when the type is not the last one. So
+// when two types take turns under one key, each execution pays for it.
 //
 // Two goroutines may look for the same place at the same time and both store
-// it. This is harmless: the places are equal, and each goroutine uses the index
-// it found itself.
+// it. This is harmless: the places say the same, and each goroutine uses the
+// one it found itself.
 //
 // The methods of the type are not looked for, so a method does not hide a
 // field, as it does in Go. With Method and MethodByName of [reflect.Type] the
 // linker would keep more methods in every program, which uses Gledki.
-func (f *field) indexIn(typ reflect.Type) []int {
+func (f *field) placeIn(typ reflect.Type) *place {
 	if p := f.place.Load(); p != nil && p.typ == typ {
-		return p.index
+		return p
 	}
 	p := &place{typ: typ}
 	if sf, ok := typ.FieldByName(f.name); ok && sf.IsExported() {
-		p.index = sf.Index
+		p.index, p.write = sf.Index, writerOf(sf.Type)
 	}
 	f.place.Store(p)
-	return p.index
+	return p
 }
 
-// The types of the fields, which do not need [reflect.Value.Interface]:
-// [field.write] writes a string and a []byte directly, and [field.value]
-// returns a bool directly.
-var (
-	stringType = reflect.TypeFor[string]()
-	bytesType  = reflect.TypeFor[[]byte]()
-	boolType   = reflect.TypeFor[bool]()
-)
-
-// write writes the field from `stash` to `w` like [writeValue], but without
-// putting a string or a []byte in an `any` first: from a pointer to a struct
-// that would be an allocation every time (see also [writeResult]). When there
-// is no value, it writes nothing.
+// write writes the field from `stash` to `w` in the way, which is remembered
+// in its place. When there is no value, it writes nothing.
 func (f *field) write(w io.Writer, stash Stash) (int, error) {
-	v, ok := f.find(stash)
-	if !ok {
+	v, p := f.find(stash)
+	if p == nil {
 		return 0, nil
 	}
-	switch v.Type() {
-	case stringType:
-		return io.WriteString(w, v.String())
-	case bytesType:
-		return w.Write(v.Bytes())
-	}
-	return writeValue(w, f.text, v.Interface())
+	return p.write(w, f.text, v)
 }
+
+// writerOf returns how to write a field of the type `typ`. The output is the
+// same as of [writeValue], but a string, a []byte and a number are not put in
+// an `any` first: from a pointer to a struct that would be an allocation every
+// time (see also [writeResult]).
+//
+// The types are compared, not their kinds, so a named type, such as
+// `type Cents int64`, is left to writeValue, which panics. So are all other
+// types. The value of a field of type any is known only when it is written.
+func writerOf(typ reflect.Type) fieldWriter {
+	switch typ {
+	case reflect.TypeFor[string]():
+		return writeStringField
+	case reflect.TypeFor[[]byte]():
+		return writeBytesField
+	case reflect.TypeFor[int](), reflect.TypeFor[int8](), reflect.TypeFor[int16](),
+		reflect.TypeFor[int32](), reflect.TypeFor[int64]():
+		return writeIntField
+	case reflect.TypeFor[uint](), reflect.TypeFor[uint8](), reflect.TypeFor[uint16](),
+		reflect.TypeFor[uint32](), reflect.TypeFor[uint64]():
+		return writeUintField
+	case reflect.TypeFor[float32](), reflect.TypeFor[float64]():
+		return writeFloatField
+	}
+	return writeOtherField
+}
+
+// writeStringField is the [fieldWriter] for a string.
+func writeStringField(w io.Writer, _ string, v reflect.Value) (int, error) {
+	return io.WriteString(w, v.String())
+}
+
+// writeBytesField is the [fieldWriter] for a []byte.
+func writeBytesField(w io.Writer, _ string, v reflect.Value) (int, error) {
+	return w.Write(v.Bytes())
+}
+
+// writeIntField is the [fieldWriter] for the signed integers. It, and those
+// for the other numbers, must write the same text as [formatNumber].
+func writeIntField(w io.Writer, _ string, v reflect.Value) (int, error) {
+	return io.WriteString(w, strconv.FormatInt(v.Int(), 10))
+}
+
+// writeUintField is the [fieldWriter] for the unsigned integers.
+func writeUintField(w io.Writer, _ string, v reflect.Value) (int, error) {
+	return io.WriteString(w, strconv.FormatUint(v.Uint(), 10))
+}
+
+// writeFloatField is the [fieldWriter] for float32 and float64. The size
+// matters: 0.1 as a float32 would be 0.10000000149011612 as a float64.
+func writeFloatField(w io.Writer, _ string, v reflect.Value) (int, error) {
+	return io.WriteString(w, strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits()))
+}
+
+// writeOtherField is the [fieldWriter] for all other types. [writeValue]
+// writes the value or panics.
+func writeOtherField(w io.Writer, tag string, v reflect.Value) (int, error) {
+	return writeValue(w, tag, v.Interface())
+}
+
+// boolType is the type of the fields, which [field.value] returns directly.
+var boolType = reflect.TypeFor[bool]()
 
 // value returns the value of the dotted name in `stash` for an argument of a
 // call. As for a tag, a stash key with the whole name comes first, also with a
@@ -155,8 +214,8 @@ func (f *field) value(stash Stash) any {
 	if v, ok := stash[f.text]; ok {
 		return withTag(v, f.text)
 	}
-	v, ok := f.find(stash)
-	if !ok {
+	v, p := f.find(stash)
+	if p == nil {
 		return nil
 	}
 	if v.Type() == boolType {

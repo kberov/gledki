@@ -225,9 +225,10 @@ The place of a field is looked for by name once and is remembered for the last
 type under the key. When structs of different types take turns under one key,
 it is looked for each time, which is slower. The same is true, when
 [CacheTemplates] is false. A tag writes a string and a []byte without an
-allocation. As an argument, a string field from a pointer to a struct usually
-costs one allocation each time the call runs, and a bool costs none. For a
-value, which is used many times, a key of its own is cheaper:
+allocation, and for a number only its text may be allocated. As an argument, a
+string field from a pointer to a struct usually costs one allocation each time
+the call runs, and a bool costs none. For a value, which is used many times, a
+key of its own is cheaper:
 
 	stash["firstName"] = user.FirstName
 
