@@ -123,8 +123,9 @@ types (`type Cents int64`) panic, and so does any number in `FtExec` and its
 siblings.
 
 The calls are parsed once, when the template is compiled; a wrong call is a
-compile error with the file and the line. A template sees only the stash and
-the registered functions: it cannot reach anything else in the program.
+compile error with the file and the line. A template sees only the stash, the
+exported fields of the structs in it (see Dot notation) and the registered
+functions: it cannot reach anything else in the program.
 
 The program can register its own functions in `init()`:
 
@@ -148,6 +149,40 @@ func selected(s gl.Stash, key, want string) string {
 
 The function gets the stash of the execution first and may also write to it,
 so a stash must not be shared by executions, which run at the same time.
+
+## Dot notation
+
+When a struct or a pointer to a struct is in the stash, a tag can write its
+fields:
+
+```go
+stash := gl.Stash{"user": &User{FirstName: "Ana"}}
+```
+
+```html
+<b>${user.FirstName}</b>
+```
+
+- The names are read as in Go, with spaces allowed around the dot. Fields of
+  embedded structs work too. There is only one dot, and calling methods is not
+  supported yet.
+- A key with the whole name (`"user.FirstName"`) in the stash comes first.
+- When the value, the field or the struct is missing, or the pointer is nil,
+  nothing is written. So a wrong name is not reported.
+- A field is written as any other value: a bool, a named type and a pointer
+  (`*string`) panic. Fields are not escaped.
+- **A template can write any exported field of a struct in the stash:
+  `${user.LoginPassword}` writes the password.** Only the fields named in the
+  templates are read, but the programmer is responsible for what is put in the
+  stash and for who may write templates. When a struct has secret fields, put
+  another one, with only the allowed fields, in the stash.
+- A struct must not be changed, while a template, which reads it, is executed.
+- After an update from a version without dot notation, delete the compiled
+  files (`*.htmc`).
+
+All the rules are in the section [Dot
+notation](https://pkg.go.dev/github.com/kberov/gledki#hdr-Dot_notation) of the
+package documentation.
 
 ## Speed
 

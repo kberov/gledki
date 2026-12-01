@@ -20,7 +20,11 @@ type compareCase struct {
 
 // compareStash is the data of every page of [compareCases]. It has no
 // character, which html/template escapes, so all engines write the same.
-var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345}
+var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345,
+	"user": &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana"}}
+
+// compareUser is the struct, whose fields the page Fields writes.
+type compareUser struct{ FirstName, LastName, Email, LoginName string }
 
 // compareFuncs are the functions of text/template and html/template; pick
 // is the same function, which the tests register for Gledki as Pick.
@@ -33,6 +37,11 @@ var compareCases = []compareCase{
 	{name: "Numbers",
 		gledki: page(strings.Repeat("<p>${n}</p>", 20)),
 		std:    strings.Repeat("<p>{{.n}}</p>", 20)},
+	{name: "Fields",
+		gledki: page(strings.Repeat("<p>${user.FirstName}</p><p>${user.LastName}</p>"+
+			"<p>${user.Email}</p><p>${user.LoginName}</p>", 5)),
+		std: strings.Repeat("<p>{{.user.FirstName}}</p><p>{{.user.LastName}}</p>"+
+			"<p>{{.user.Email}}</p><p>{{.user.LoginName}}</p>", 5)},
 	{name: "IfElse",
 		gledki: page(strings.Repeat("<p>${IfElse(u, `a`, `b`)}</p>", 20)),
 		std:    strings.Repeat("<p>{{if .u}}a{{else}}b{{end}}</p>", 20)},
@@ -117,9 +126,9 @@ func TestCompareSameOutput(t *testing.T) {
 }
 
 // BenchmarkCompare compares Gledki with text/template and html/template on
-// the same pages: 20 values, 20 numbers, 20 choices, 20 calls of a function
-// and 5 parts (Gledki with Exec, with Exec of parts with a choice, and with
-// include). html/template also escapes every value, which Gledki and
+// the same pages: 20 values, 20 numbers, 20 fields of a struct, 20 choices, 20
+// calls of a function and 5 parts (Gledki with Exec, with Exec of parts with a
+// choice, and with include). html/template also escapes every value, which Gledki and
 // text/template do not.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt

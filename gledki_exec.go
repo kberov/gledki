@@ -15,7 +15,9 @@ import (
 // when `w` has a WriteString method: they are written with [io.WriteString].
 //
 // For a tag, whose key is not in `stash`, Exec runs the ready call of a
-// builtin, if the tag is one (see Calls in the package documentation).
+// builtin, if the tag is one (see Calls in the package documentation), or
+// writes a field of a struct in `stash`, if the tag is a dotted name, such as
+// ${user.FirstName} (see Dot notation there).
 //
 // Unlike [Gledki.Execute], Exec does not use, change or clear [Gledki.Stash].
 // So one Gledki can be used by many goroutines at the same time (for example
@@ -49,7 +51,9 @@ func (t *Gledki) Exec(w io.Writer, path string, stash Stash) (int64, error) {
 // the builtin Exec executes the template (nil for Gledki.Exec itself).
 // For every tag it writes the value from `stash`, when `stash` has the key
 // (even with a nil value); otherwise it runs the ready call of a builtin, if
-// the tag is one (see [call.run]); otherwise it writes nothing.
+// the tag is one (see [call.run]); otherwise it writes the field of a struct,
+// if the tag is a dotted name (see [field.write]); otherwise it writes
+// nothing.
 //
 // The [execution] is made only when the first call of the template runs,
 // because only calls need it, and it is always allocated in the heap. So a
@@ -71,6 +75,9 @@ func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) 
 				e = newExecution(t, stash, top)
 			}
 			return runIn(path, c, e, w)
+		}
+		if fld := compiledT.fields[tag]; fld != nil {
+			return fld.write(w, stash)
 		}
 		return 0, nil
 	}

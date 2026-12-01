@@ -28,7 +28,8 @@ const lineMarker = "\x00"
 //   - `# …` (a comment) writes nothing;
 //   - `wrapper some/file` writes nothing and remembers the wrapper file;
 //   - `include some/file` writes the processed template text of the file;
-//   - any other tag is written back as a placeholder without the spaces.
+//   - any other tag is written back as a placeholder without the spaces; in a
+//     dotted name the spaces around the dot are removed too.
 //
 // When there is a wrapper, the result is put in place of the placeholders
 // `content` of the wrapper file itself, while the wrapper file is processed;
@@ -39,10 +40,6 @@ const lineMarker = "\x00"
 // A template text with a NUL byte is an error (see [lineMarker]). An error of
 // reading an included or a wrapper file names the template file and the line
 // of the directive.
-//
-// TODO: dot notation like `${keyFromStash.Property}` and the directive
-// `${execute path/to/file}`. Decide whether they are resolved at compile time
-// (a private stash of the file) or at execution time.
 func (t *Gledki) preprocess(fullPath, text string, depth int, tCheck *tagCheck) (string, error) {
 	p := &preprocessor{t: t, fullPath: fullPath, depth: depth, tCheck: tCheck}
 	return p.run(text)
@@ -175,11 +172,16 @@ func (p *preprocessor) checkLimit(action, path string) {
 }
 
 // placeholder writes the tag back with its trimmed content, so it is
-// replaced by a value from the [Stash] or by a call at execution time. A call
-// is checked first (see [preprocessor.checkCall]).
+// replaced by a value from the [Stash], by a call or by a field of a struct at
+// execution time. A call is checked first (see [preprocessor.checkCall]). A
+// dotted name is written without the spaces around the dot, so nothing has to
+// be removed at execution.
 func (p *preprocessor) placeholder(w io.Writer, content string) (int, error) {
 	if err := p.checkCall(content); err != nil {
 		return 0, err
+	}
+	if f := parseField(content); f != nil {
+		content = f.text
 	}
 	return io.WriteString(w, p.t.Tags[0]+content+p.t.Tags[1])
 }

@@ -43,7 +43,8 @@ The documentation uses these words for the different forms of a template:
     text. In it every placeholder is already found, so executing it only
     writes the output.
   - compiled template: the compiled text together with its parsed template
-    and the ready calls in it (see Calls), kept in memory.
+    and the ready calls (see Calls) and dotted names (see Dot notation) in
+    it, kept in memory.
 
 # Calls
 
@@ -57,9 +58,10 @@ Go:
 A template sees only the stash: a name in it is a stash key, never a variable,
 function or package of the Go program. It can call only the builtins below; a
 call of any other function stays a placeholder. So a template can use the
-values, which the program puts in the stash, but it cannot reach anything else
-in the program, except the functions, which the program registers for templates
-(see Functions of the user).
+values, which the program puts in the stash, and the exported fields of the
+structs among them (see Dot notation), but it cannot reach anything else in the
+program, except the functions, which the program registers for templates (see
+Functions of the user).
 
 The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
@@ -84,8 +86,8 @@ An argument is one of:
     when showForm is true, so only then is the form executed.
 
 Nothing else is allowed: no operators (only a minus right before a number is
-part of the number), no characters ('a'), no dot notation yet. The logic stays
-in Go; the template only calls. The tag content is parsed with
+part of the number), no characters ('a'), no dot notation in arguments yet. The
+logic stays in Go; the template only calls. The tag content is parsed with
 [go/parser.ParseExpr] once, when the template is compiled; a wrong call of a
 builtin is a compile error with the template file and the line, and a call of
 an unknown function stays a placeholder and is logged as a warning. When the
@@ -105,8 +107,8 @@ A value is written, when it is a string, a []byte, an integer (int, int8 to
 int64, uint, uint8 to uint64), a float (float32 or float64) or a [TagFunc]; nil
 writes nothing. A value of any other type panics, also a bool and a type of the
 program, such as `type Cents int64`. This is true for the values in the stash,
-for the results of calls and for the arguments, which [If], [IfElse] and
-[Unless] write.
+for the fields of the structs in it (see Dot notation), for the results of
+calls and for the arguments, which [If], [IfElse] and [Unless] write.
 
 Integers are written in decimal. A byte is a uint8 and a rune is an int32, so
 they are written as numbers too. Floats are written in the shortest exact form,
@@ -119,6 +121,97 @@ a string in the stash:
 A number is made a text every time it is written, so when the same number is
 written many times, a string is cheaper. [Gledki.FtExec] and its siblings
 execute with fasttemplate, which panics with a number.
+
+# Dot notation
+
+When a struct or a pointer to a struct is in the stash, a tag can write its
+fields:
+
+	type User struct {
+		FirstName     string
+		Enabled       bool
+		LoginPassword string
+	}
+
+	stash := gledki.Stash{"user": &User{FirstName: "Ana"}}
+
+Then <b>${user.FirstName}</b> writes <b>Ana</b>. Only [Gledki.Exec] (and
+[Gledki.Execute]) write fields. For [Gledki.FtExec] and its siblings
+user.FirstName is only a key.
+
+A dotted name is a name, a dot and a name: a stash key and a field. It is read
+with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
+too), and there may be spaces and comments around the dot, as in Go. A new line
+may be only after the dot. All this is removed, when the template is compiled:
+${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
+removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
+version may have a tag with spaces around the dot. It writes no field, until
+the compiled file is deleted, so delete these files after an update. Any other
+tag, also with more dots (${a.b.c}), is an ordinary placeholder. The directives
+`include` and `wrapper` come first, so ${include .X} includes the file .X.
+
+The value is taken in this order, when the tag is written:
+
+  - When the stash has a key with the whole name ("user.FirstName"), its value
+    is written, also when it is nil.
+  - Otherwise the field of the struct under the key user is written. The struct
+    can be a value or a pointer, but not a pointer to a pointer. Because it is
+    read when the tag is written, a value, which a call before it has put under
+    user, is seen, also in the templates executed with Exec.
+  - Otherwise nothing is written, as for a missing key. This is so, when the
+    stash is nil or has no key user, when the value under it is nil, a nil
+    pointer, a map or anything else but a struct, when the struct has no such
+    field or the field is not exported, when two embedded structs on the same
+    level have it, and when it comes from an embedded struct through a nil
+    pointer. So a wrong name is not reported: the type of the value is not
+    known, when the template is compiled.
+
+Calling methods is not supported yet. Only fields are looked for, so for a
+method nothing is written. The fields of embedded structs work as in Go:
+${user.ID} also writes the field ID of a struct, which is embedded in the
+struct under user.
+
+A field is written as a value in the stash is (see Values). So a bool, a type
+of the program and a pointer (*string) panic, and a nil interface writes
+nothing. A [TagFunc] is called with the whole name (user.Body) as its tag. A nil
+TagFunc panics, also when it is a field, which the program has not set.
+
+A template can write any exported field of a struct in the stash:
+${user.LoginPassword} writes the password. Gledki reads only the fields, which
+are named in the templates, but it does not know which ones are secret. The
+programmer is responsible for what is put in the stash and for who may write
+templates. When a struct has secret fields, put another one, with only the
+allowed fields, or only the needed values in the stash:
+
+	stash := gledki.Stash{"user": PublicUser{FirstName: user.FirstName}}
+
+Fields are not escaped, as no other value is. Escape them in Go, before they go
+in the stash.
+
+Gledki does not change the stash for a dotted name, and never changes the
+struct, but it reads the struct during the execution. Many executions may read
+one struct at the same time. When another goroutine changes it meanwhile, it is
+a data race, as anywhere in Go. Each execution still needs its own stash.
+
+The place of a field is looked for by name once and is remembered for the last
+type under the key. When structs of different types take turns under one key,
+it is looked for each time, which is slower. The same is true, when
+[CacheTemplates] is false. A string and a []byte are written without an
+allocation. For a value, which is written many times, a key of its own is
+cheaper:
+
+	stash["firstName"] = user.FirstName
+
+The names are read as in Go, but these things are different:
+
+  - A missing value or field, or a nil pointer, writes nothing. In Go it is a
+    compile error or a panic.
+  - A stash key with the whole name comes first.
+  - Methods are not supported, and they do not hide fields. In Go a method hides
+    a field with the same name, which is embedded deeper, and on the same level
+    the name is ambiguous. Here the field is written.
+  - There is only one dot, and there are no parentheses around the names.
+  - In ${nil.X}, ${true.X} and ${false.X} the first name is a stash key.
 
 # Literals
 
@@ -546,8 +639,8 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 // cleaning them (for example `rm *.htmc`) removes a temporary file, which was
 // left after a crash, too.
 // TODO: Decide whether the file has to contain also a private stash of the
-// template (for example as a gob), with ways to resolve dot notations and
-// `execute` directives at execution time.
+// template (for example as a gob), with ways to resolve `execute` directives
+// at execution time.
 func (t *Gledki) storeCompiled(fullPath, text string) {
 	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
 	compiledPath := fullPath + CompiledSuffix

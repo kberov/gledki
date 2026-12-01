@@ -32,6 +32,7 @@ func registerTestFuncs() {
 	Func("KeepText", StashFunc2(keepText))
 	Func("Label", StashFunc1(label))
 	Func("Raw", StashFunc1(raw))
+	Func("SwapUser", StashFunc0(swapUser))
 }
 
 // typeOf returns the type and the value of its argument.
