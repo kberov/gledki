@@ -69,6 +69,17 @@ func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) 
 	var e *execution
 	f := func(w io.Writer, tag string) (int, error) {
 		if v, ok := stash[tag]; ok {
+			// The values, which fasttemplate also writes, are written here,
+			// without calling writeValue, which is not inlined: so a page
+			// with them does not do more than fasttemplate does.
+			switch value := v.(type) {
+			case string:
+				return io.WriteString(w, value)
+			case []byte:
+				return w.Write(value)
+			case TagFunc:
+				return value(w, tag)
+			}
 			return writeValue(w, tag, v)
 		}
 		if c := compiledT.calls[tag]; c != nil {
