@@ -34,8 +34,10 @@ var builtinsRead atomic.Bool
 // safe.
 //
 // The function gets the stash of the current execution as its first
-// argument. It may read and write it: a written value is seen by the tags
-// after the call and by the templates executed with Exec after it.
+// argument. As a rule it only reads it and returns a result; Set is the
+// builtin, which writes to the stash. Nothing checks this: a value, which the
+// function writes, is seen by the tags after the call and by the templates
+// executed with Exec after it.
 func Func(name string, fn Function) {
 	switch {
 	case fn.b == nil:

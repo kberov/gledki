@@ -79,24 +79,25 @@ file with the same stash, like [Gledki.Exec]) and Set (${Set(`key`, value)}
 writes the value under key in the stash and returns nothing).
 
 The condition of If, IfElse and Unless must be a bool in the stash, a bool
-field of a struct in it, or true or false. Any other value from the stash or a
-field (also a missing one) panics, and the panic names the template (with the
-chain of Exec calls), the call and the argument; any other literal is a compile
-error.
+field of a struct in it, true or false, or a call of a function of the user,
+which returns a bool (${If(IsAdmin(), …)}, see Functions of the user). Any
+other value from the stash or a field (also a missing one) panics, and the
+panic names the template (with the chain of Exec calls), the call and the
+argument; any other literal is a compile error.
 
 An argument is one of:
 
   - a stash key (IsUserSignedIn): its value from the stash;
   - a dotted name: the value of a field of a struct in the stash, for example
     ${If(user.Enabled, user.FirstName)} (see Dot notation);
-  - a literal: a string in backticks or double quotes ("partials/form"), an
-    integer or a float, also a negative one (3, -1.5), or true, false or nil
+  - a literal: a string in backticks or double quotes ("partials/form"); an
+    integer or a float, also a negative one (3, -1.5); or true, false; or nil
     (see Literals);
-  - a nested call (Exec(`partials/form`)): it does not run before the
-    outer call. The outer function returns a [TagFunc] (a
-    closure), which runs the nested call when it is called. In the example
-    above If gets such a TagFunc from Exec(`partials/form`) and calls it only
-    when showForm is true, so only then is the form executed.
+  - a nested call: as in Go, it runs first and its result is passed
+    (${If(IsAdmin(), …)}, ${Upper(Name())}). Only the parts of If, IfElse and
+    Unless and the value of Set are deferred: in the example above
+    Exec(`partials/form`) runs only when showForm is true, as a branch of if
+    in Go. See How a call runs.
 
 Nothing else is allowed: no operators (only a minus right before a number is
 part of the number) and no characters ('a'). The logic stays in Go; the
@@ -295,19 +296,47 @@ be a condition.
 When the execution reaches a tag, which is parsed as a call, three things
 happen. First the arguments get their values: a stash key its value, a dotted
 name the value of the field (or of the key with the whole name), a literal its
-ready value and a nested call a TagFunc, which runs that call. Then the
-function is called with these values. Last, its result is written at the place
-of the tag, as a stash value is (see Values): a TagFunc is called with the
-writer. If, IfElse and Unless choose one of their arguments and write it there,
-so a nested call, which is not chosen, is never run. This works, because the
-calls are higher-order functions: they take functions, and nothing is executed
-until a TagFunc is called with the writer. (The Go functions [If], [IfElse] and
-[Unless], used in a stash, return a TagFunc, which writes the chosen argument;
-in a template the choice is written at once, without making it.) A function of
-the user gets a nested call as a TagFunc too, so its parameter for it must be
-any or TagFunc. Set keeps such a TagFunc as it is, not what it writes: after
-${Set(`x`, Exec(`p`))} every ${x} executes the file `p` again, and after
-${Set(`x`, If(u, `a`))} every ${x} reads u again.
+ready value and a nested call its result (see below). Then the function is
+called with these values. Last, its result is written at the place of the tag,
+as a stash value is (see Values): a TagFunc is called with the writer. (The Go
+functions [If], [IfElse] and [Unless], used in a stash, return a TagFunc, which
+writes the chosen argument; in a template the choice is written at once,
+without making it.)
+
+A nested call is evaluated as in Go. There are three rules, and a Go programmer
+knows them all:
+
+ 1. The arguments are evaluated first, as f(g()) in Go: the nested function
+    runs before the outer one, and its result is passed. So ${If(IsAdmin(), …)}
+    works with a function, which returns a bool, ${Upper(Name())} with one,
+    which returns a string, and a parameter of type any gets the value, not a
+    function. A TagFunc, which a nested function returns, is passed as it is,
+    and when it is written, it gets the text of the call, which writes it, as
+    its tag.
+ 2. The parts of If, IfElse and Unless run only when they are chosen, as the
+    branches of if in Go: in ${If(u, Exec(`p`))} the file `p` is executed
+    only when u is true. Such a part gets a TagFunc, which runs the nested call
+    when it is written.
+ 3. Set keeps a call, as x := func() T { … } in Go keeps a closure: after
+    ${Set(`x`, Hello())} every ${x} calls Hello again, after
+    ${Set(`x`, Exec(`p`))} it executes the file `p` again, and after
+    ${Set(`x`, If(u, `a`))} it reads u again. So the key x holds a TagFunc, and
+    ${If(x, …)} panics, as a function is not a bool in Go.
+
+The result must fit the parameter, as in Go: it must be assignable to it (a
+named type, type Code string, does not fit a string parameter). A result of
+type any is checked at execution, and a value of another type panics, as a
+value from the stash does. Anything else is a compile error with the template
+file and the line. If, IfElse, Unless, Exec and Set write and have no value, so
+they can be nested only as a part of If, IfElse or Unless or as the value of
+Set:
+
+	If(Hello(), `x`): argument 1: Hello() returns string, not bool
+	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call
+
+Calls can be nested as deep as in Go. This is only so to be as in Go: the logic
+belongs to Go, and the templates should only call. Programming in the
+templates is the business of the user.
 
 # Functions of the user
 
@@ -332,6 +361,25 @@ and call them like the builtins:
 
 	<option ${Selected(`currency`, `BGN`)}>BGN</option>
 
+A function, which returns a bool, can be the condition of If, IfElse and
+Unless. So a condition, however complex, is written in Go, and the template
+only names the answer; the template has no operators, and the user does not
+learn a new language:
+
+	func init() {
+		gledki.Func("IsAdmin", gledki.StashFunc0(isAdmin))
+	}
+
+	func isAdmin(s gledki.Stash) bool {
+		u, ok := s["user"].(*User)
+		return ok && u.Enabled && u.Role == "admin"
+	}
+
+	${If(IsAdmin(), Exec(`partials/admin`))}
+
+A nested call of a function of the user runs first, as in Go, also for any
+other parameter (see How a call runs).
+
 A parameter can have any type. A literal is converted to it, when the template
 is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
 
@@ -339,11 +387,13 @@ is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
 		return strings.Repeat("*", int(n))
 	}
 
-The stash of the current execution is passed first, and the function may also
-write to the stash: a written value is seen by the tags after the call and by
-the templates executed with Exec after it. A written key, equal to the content
-of a later call tag, wins over that call, as any stash key does. So, as with
-Set, a stash must not be shared by executions, which run at the same time (see
+The stash of the current execution is passed first. As a rule, a function only
+reads it and returns a result; Set is the builtin, which writes to the stash.
+Nothing checks this: the stash is a map, and a function can write to it. Then
+a written value is seen by the tags after the call and by the templates
+executed with Exec after it, and a written key, equal to the content of a
+later call tag, wins over that call, as any stash key does. So, as with Set, a
+stash must not be shared by executions, which run at the same time (see
 [Gledki.Exec]).
 */
 package gledki
