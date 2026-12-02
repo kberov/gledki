@@ -60,13 +60,34 @@ func (a *argument) nowValue(e *execution) any {
 }
 
 // value runs the call `c` in the execution `e` and returns its result (see
-// [builtin.value]). The arguments get their values as for [call.run].
+// [builtin.value]). The arguments get their values as in [call.run]; the loop
+// is repeated here, so that run stays without extra calls.
 func (c *call) value(e *execution) any {
 	if len(c.args) == 0 {
 		return c.fn.value(e, c, nil)
 	}
-	args := c.pushArgs(e)
-	v := c.fn.value(e, c, args)
-	e.top.popArgs(len(args))
-	return v
+	top := e.top
+	start := len(top.args)
+	for i := range c.args {
+		a := &c.args[i]
+		var v any
+		switch a.kind {
+		case argKey:
+			v = keyValue(e.stash, a.text)
+		case argLiteral:
+			v = a.value
+		case argCall:
+			v = a.call.tagFunc(e)
+		case argField:
+			v = a.field.value(e.stash)
+		case argNow:
+			v = a.nowValue(e)
+		}
+		top.args = append(top.args, v)
+	}
+	end := len(top.args)
+	r := c.fn.value(e, c, top.args[start:end:end])
+	clear(top.args[start:end])
+	top.args = top.args[:start]
+	return r
 }

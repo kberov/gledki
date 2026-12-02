@@ -209,64 +209,54 @@ func set(s Stash, key string, v any) TagFunc {
 }
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.
-// The arguments get their values first (see [argument.valueIn]):
+// The arguments get their values first:
 //   - a stash key: the value from the stash (nil, when the stash has no such
 //     key);
 //   - a literal: its value, ready in [argument.value];
 //   - a dotted name: the value of its field (see [field.value]);
-//   - a nested call of kind argNow: its result (see [call.value]);
+//   - a nested call of kind argNow: its result (see [argument.nowValue]);
 //   - any other nested call: a [TagFunc], which runs it only when it is
 //     written.
 //
 // The values are put on [topExecution.args] and are cut off, when the call
 // returns. When it panics, they stay there, but then the execution does not go
 // on: [runIn] panics again.
+//
+// Why the loop is here and not in a function of its own, shared with
+// [call.value]: such a function is too complex to be inlined, and the extra
+// calls made the pages with calls slower (IfElse by 9%).
 func (c *call) run(e *execution, w io.Writer) (int, error) {
 	if len(c.args) == 0 {
 		return c.fn.run(e, w, c, nil)
 	}
-	args := c.pushArgs(e)
-	n, err := c.fn.run(e, w, c, args)
-	e.top.popArgs(len(args))
-	return n, err
-}
-
-// pushArgs puts the values of the arguments of the call `c` on
-// [topExecution.args] and returns them. The capacity is cut, so the function
-// cannot append over the places of the nested calls. [topExecution.popArgs]
-// cuts them off again.
-func (c *call) pushArgs(e *execution) []any {
 	top := e.top
 	start := len(top.args)
 	for i := range c.args {
-		top.args = append(top.args, c.args[i].valueIn(e))
+		a := &c.args[i]
+		var v any
+		switch a.kind {
+		case argKey:
+			v = keyValue(e.stash, a.text)
+		case argLiteral:
+			v = a.value
+		case argCall:
+			v = a.call.tagFunc(e)
+		case argField:
+			v = a.field.value(e.stash)
+		case argNow:
+			v = a.nowValue(e)
+		}
+		top.args = append(top.args, v)
 	}
 	end := len(top.args)
-	return top.args[start:end:end]
-}
-
-// popArgs cuts off the last `n` values of args. Nested calls have cut their
-// values off already, so args has the length, which it had after their push
-// (maybe in a new, larger array).
-func (top *topExecution) popArgs(n int) {
-	start := len(top.args) - n
-	clear(top.args[start:])
+	// The capacity is cut, so the function cannot append over the places of
+	// the nested calls.
+	n, err := c.fn.run(e, w, c, top.args[start:end:end])
+	// Nested calls have cut their values off already, so top.args has the
+	// length end again (maybe in a new, larger array).
+	clear(top.args[start:end])
 	top.args = top.args[:start]
-}
-
-// valueIn returns the value of the argument `a` in the execution `e`.
-func (a *argument) valueIn(e *execution) any {
-	switch a.kind {
-	case argKey:
-		return keyValue(e.stash, a.text)
-	case argLiteral:
-		return a.value
-	case argCall:
-		return a.call.tagFunc(e)
-	case argField:
-		return a.field.value(e.stash)
-	}
-	return a.nowValue(e) // argNow
+	return n, err
 }
 
 // keyValue returns the value of `key` in `stash` (see also [withTag]).
