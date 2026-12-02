@@ -65,7 +65,8 @@ func (a *argument) nowValue(e *execution) any {
 // [builtin.value]). The arguments get their values as in [call.run]; the loop
 // is repeated here, so that run stays without extra calls. Only a function of
 // the user has a value, and its parameters are never written or kept, so no
-// argument here is of kind argCall (see [nestedKind]).
+// argument here is of kind argCall (see [nestedKind]). If one is, it is a
+// mistake in gledki, and value panics instead of passing nil.
 func (c *call) value(e *execution) any {
 	if len(c.args) == 0 {
 		return c.fn.value(e, c, nil)
@@ -84,6 +85,9 @@ func (c *call) value(e *execution) any {
 			v = a.field.value(e.stash)
 		case argNow:
 			v = a.nowValue(e)
+		default:
+			panic(fmt.Sprintf("%s: argument %d (%s) is a deferred call, which cannot be passed to a call run at once",
+				c.text, i+1, a.text))
 		}
 		top.args = append(top.args, v)
 	}

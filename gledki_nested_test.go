@@ -185,3 +185,19 @@ func TestNestedOldCompiledFile(t *testing.T) {
 		t.Fatalf("the error must contain %q, got %v (panic %q)", want, err, msg)
 	}
 }
+
+// TestValueDeferredArgument checks that [call.value] panics with the call and
+// the argument, when an argument is a deferred call: only a part of If,
+// IfElse or Unless or the value of Set can be one, and they have no value, so
+// this is a mistake in gledki, which must not become nil silently.
+func TestValueDeferredArgument(t *testing.T) {
+	inner := &call{text: "G()", fn: &builtin{}}
+	c := &call{text: "F(G())", fn: &builtin{value: func(*execution, *call, []any) any { return nil }},
+		args: []argument{{kind: argCall, text: "G()", call: inner}}}
+	e := newExecution(nil, Stash{}, nil)
+	msg := panicMessage(func() { c.value(e) })
+	const want = "F(G()): argument 1 (G()) is a deferred call, which cannot be passed to a call run at once"
+	if msg != want {
+		t.Fatalf("got %q, want %q", msg, want)
+	}
+}

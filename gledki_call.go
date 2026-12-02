@@ -50,10 +50,11 @@ type call struct {
 // builtin is a function, which can be called from a template. A call of it has
 // one argument for each of its params.
 //
-// Why result and value: a nested call is passed to a parameter of the outer
-// call. When the parameter has the type of the result, the nested call runs at
-// once, and value gives its result. Otherwise the outer call gets a [TagFunc],
-// which runs the nested call with run, when it is written (see [nestedKind]).
+// Why result and value: a nested call runs at once, as f(g()) in Go, and value
+// gives its result, which must fit the parameter of the outer call (result is
+// checked when the template is compiled). Only in a part of If, IfElse or
+// Unless and in the value of Set the outer call gets a [TagFunc], which runs
+// the nested call with run, when it is written (see [nestedKind]).
 type builtin struct {
 	params []param
 	run    func(e *execution, w io.Writer, c *call, args []any) (int, error)
