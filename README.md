@@ -191,26 +191,30 @@ package documentation.
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki, text/template and html/template (i5-6300U, Go 1.27.4):
+Gledki and text/template (i5-6300U, Go 1.27.4). fasttemplate itself, without
+Gledki, executes only the pages with values and TagFuncs, because it has no
+numbers, fields, calls, Exec or include. In fact most of the added functionality
+in Gledki revolves around fasttemplate.TagFunc and bytebufferpool.ByteBuffer:
 
-| page                         | Gledki           | text/template      | html/template      |
+| page                         | Gledki           | fasttemplate       | text/template      |
 |------------------------------|------------------|--------------------|--------------------|
-| 20 values                    | 0.71µs, 0 allocs | 5.8µs, 42 allocs   | 19.2µs, 142 allocs |
-| 20 numbers                   | 1.5µs, 20 allocs | 6.2µs, 42 allocs   | 22.3µs, 162 allocs |
-| 20 fields of a struct        | 2.3µs, 0 allocs  | 10.4µs, 62 allocs  | 23.9µs, 162 allocs |
-| 20 choices (`IfElse`)        | 2.2µs, 1 alloc   | 4.2µs, 42 allocs   | 4.3µs, 42 allocs   |
-| 20 calls of a function       | 3.5µs, 1 alloc   | 19.3µs, 102 allocs | 34.6µs, 182 allocs |
-| 5 parts with `Exec`          | 1.2µs, 1 alloc   | 2.6µs, 22 allocs   | 6.2µs, 47 allocs   |
-| 5 parts with `Exec` and `If` | 1.9µs, 6 allocs  | 3.9µs, 32 allocs   | 7.9µs, 57 allocs   |
-| 5 parts with `include`       | 0.26µs, 0 allocs | 2.6µs, 22 allocs   | 6.2µs, 47 allocs   |
+| 20 values                    | 0.77µs, 0 allocs | 1.2µs, 20 allocs   | 6.3µs, 42 allocs   |
+| 20 TagFuncs                  | 0.77µs, 0 allocs | 0.68µs, 0 allocs   | 10.9µs, 42 allocs  |
+| 20 numbers                   | 1.7µs, 20 allocs | –                  | 6.9µs, 42 allocs   |
+| 20 fields of a struct        | 2.5µs, 0 allocs  | –                  | 11.7µs, 62 allocs  |
+| 20 choices (`IfElse`)        | 2.5µs, 1 alloc   | –                  | 4.7µs, 42 allocs   |
+| 20 calls of a function       | 3.9µs, 1 alloc   | –                  | 20.9µs, 102 allocs |
+| 5 parts with `Exec`          | 1.3µs, 1 alloc   | –                  | 2.9µs, 22 allocs   |
+| 5 parts with `Exec` and `If` | 2.0µs, 6 allocs  | –                  | 4.0µs, 32 allocs   |
+| 5 parts with `include`       | 0.27µs, 0 allocs | –                  | 2.9µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
 
-html/template escapes every value for HTML; Gledki and text/template do not.
-With Gledki, escape the values in Go, before they go into the stash.
+Neither Gledki nor text/template escapes the values. Escape them in Go, before
+they go into the stash.
 
 # TODO (May be some day...)
 

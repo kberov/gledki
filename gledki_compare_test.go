@@ -1,11 +1,12 @@
 package gledki
 
 import (
-	htmltemplate "html/template"
 	"io"
 	"strings"
 	"testing"
 	texttemplate "text/template"
+
+	"github.com/valyala/fasttemplate"
 )
 
 // compareCase is one page of [BenchmarkCompare], written for each engine.
@@ -14,26 +15,44 @@ type compareCase struct {
 	name string
 	// gledki are the template files for Gledki; the main one is page.htm.
 	gledki map[string]string
-	// std is the template for text/template and html/template.
+	// std is the template for text/template.
 	std string
+	// ft is the template for fasttemplate itself, without Gledki. It is empty
+	// for the pages, which fasttemplate cannot execute: it has no fields,
+	// calls, Exec or include, and it panics on a number.
+	ft string
 }
 
-// compareStash is the data of every page of [compareCases]. It has no
-// character, which html/template escapes, so all engines write the same.
-var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345,
+// compareStash is the data of every page of [compareCases].
+var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345, "f": compareTagFunc,
 	"user": &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana"}}
+
+// compareTagFunc is the TagFunc of the page TagFuncs: it writes the same text
+// as the value under v. The text is made once, so the TagFunc itself does not
+// allocate.
+var compareTagFunc TagFunc = func(w io.Writer, _ string) (int, error) {
+	return w.Write(compareTagText)
+}
+
+var compareTagText = []byte("value")
 
 // compareUser is the struct, whose fields the page Fields writes.
 type compareUser struct{ FirstName, LastName, Email, LoginName string }
 
-// compareFuncs are the functions of text/template and html/template; pick
-// is the same function, which the tests register for Gledki as Pick.
-var compareFuncs = map[string]any{"pick": pick}
+// compareFuncs are the functions of text/template; pick is the same
+// function, which the tests register for Gledki as Pick, and f writes what
+// compareTagFunc writes.
+var compareFuncs = map[string]any{"pick": pick, "f": func() string { return "value" }}
 
 var compareCases = []compareCase{
 	{name: "Values",
 		gledki: page(strings.Repeat("<p>${v}</p>", 20)),
-		std:    strings.Repeat("<p>{{.v}}</p>", 20)},
+		std:    strings.Repeat("<p>{{.v}}</p>", 20),
+		ft:     strings.Repeat("<p>${v}</p>", 20)},
+	{name: "TagFuncs",
+		gledki: page(strings.Repeat("<p>${f}</p>", 20)),
+		std:    strings.Repeat("<p>{{f}}</p>", 20),
+		ft:     strings.Repeat("<p>${f}</p>", 20)},
 	{name: "Numbers",
 		gledki: page(strings.Repeat("<p>${n}</p>", 20)),
 		std:    strings.Repeat("<p>{{.n}}</p>", 20)},
@@ -72,7 +91,7 @@ var compareCases = []compareCase{
 type compareEngine struct {
 	name string
 	// prepare compiles the page `c` in `tb` and returns a function, which
-	// executes it to `w`.
+	// executes it to `w`, or nil, when the engine does not have the page.
 	prepare func(tb testing.TB, c compareCase) func(w io.Writer) error
 }
 
@@ -86,6 +105,19 @@ var compareEngines = []compareEngine{
 			return err
 		}
 	}},
+	{"fasttemplate", func(tb testing.TB, c compareCase) func(io.Writer) error {
+		if c.ft == "" {
+			return nil
+		}
+		t, err := fasttemplate.NewTemplate(c.ft, tagsPair[0], tagsPair[1])
+		if err != nil {
+			tb.Fatal(err)
+		}
+		return func(w io.Writer) error {
+			_, err := t.Execute(w, compareStash)
+			return err
+		}
+	}},
 	{"text", func(tb testing.TB, c compareCase) func(io.Writer) error {
 		t, err := texttemplate.New("page").Funcs(compareFuncs).Parse(c.std)
 		if err != nil {
@@ -93,24 +125,21 @@ var compareEngines = []compareEngine{
 		}
 		return func(w io.Writer) error { return t.Execute(w, compareStash) }
 	}},
-	{"html", func(tb testing.TB, c compareCase) func(io.Writer) error {
-		t, err := htmltemplate.New("page").Funcs(compareFuncs).Parse(c.std)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		return func(w io.Writer) error { return t.Execute(w, compareStash) }
-	}},
 }
 
-// TestCompareSameOutput checks that all engines write the same output for
-// each page of [BenchmarkCompare], so they do the same work.
+// TestCompareSameOutput checks that all engines, which have a page of
+// [BenchmarkCompare], write the same output for it, so they do the same work.
 func TestCompareSameOutput(t *testing.T) {
 	for _, c := range compareCases {
 		t.Run(c.name, func(t *testing.T) {
 			var want string
 			for i, e := range compareEngines {
+				exec := e.prepare(t, c)
+				if exec == nil {
+					continue
+				}
 				var out strings.Builder
-				if err := e.prepare(t, c)(&out); err != nil {
+				if err := exec(&out); err != nil {
 					t.Fatal(err)
 				}
 				if i == 0 {
@@ -125,11 +154,11 @@ func TestCompareSameOutput(t *testing.T) {
 	}
 }
 
-// BenchmarkCompare compares Gledki with text/template and html/template on
-// the same pages: 20 values, 20 numbers, 20 fields of a struct, 20 choices, 20
-// calls of a function and 5 parts (Gledki with Exec, with Exec of parts with a
-// choice, and with include). html/template also escapes every value, which Gledki and
-// text/template do not.
+// BenchmarkCompare compares Gledki with text/template on the same pages: 20
+// values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20 choices, 20 calls
+// of a function and 5 parts (Gledki with Exec, with Exec of parts with a
+// choice, and with include). fasttemplate itself, without Gledki, executes
+// only the pages with values and TagFuncs.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt
 //	benchstat -col /engine compare.txt
@@ -138,6 +167,9 @@ func BenchmarkCompare(b *testing.B) {
 		for _, e := range compareEngines {
 			b.Run("page="+c.name+"/engine="+e.name, func(b *testing.B) {
 				exec := e.prepare(b, c)
+				if exec == nil {
+					b.Skip("the engine does not have the page")
+				}
 				if err := exec(io.Discard); err != nil {
 					b.Fatal(err)
 				}
