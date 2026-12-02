@@ -471,6 +471,8 @@ type Gledki struct {
 	files filesMap
 	// compiled and parsed templates
 	compiled compiledMap
+	// byName are the compiled templates by the name given to Exec
+	byName namedCache
 	// File extension of the templates, for example: ".htm".
 	Ext string
 	// Root folders, where template files reside, for example
@@ -647,13 +649,24 @@ func (t *Gledki) MustCompile(path string) string {
 // (the compiled text and its parsed template) of the template file `path`.
 // [Gledki.Compile] returns only the compiled text; [Gledki.Execute] executes
 // the parsed template.
+//
+// The first thing it does is to look for the template by the name `path`,
+// which the program gives (see [namedCache]): when it was compiled before, it
+// is returned, and nothing else is done. builtinsRead is already set then.
 func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
+	if CacheTemplates {
+		if compiledT, ok := t.byName.load(path); ok {
+			return compiledT, nil
+		}
+	}
 	if !builtinsRead.Load() {
 		builtinsRead.Store(true)
 	}
+	name := path
 	path = t.toFullPath(path)
 	if CacheTemplates {
 		if compiledT, err = t.loadCompiled(path); err == nil {
+			t.byName.store(name, compiledT)
 			return compiledT, nil
 		}
 	}
@@ -679,6 +692,7 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 	if CacheTemplates {
 		t.compiled.store(path, compiledT)
 		t.storeCompiled(path, text)
+		t.byName.store(name, compiledT)
 	}
 	return compiledT, nil
 }

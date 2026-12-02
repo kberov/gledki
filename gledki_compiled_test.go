@@ -30,7 +30,9 @@ func TestExecuteKeepsParsedTemplate(t *testing.T) {
 	if compiledT2, _ := tpls.compiled.load(fullPath); compiledT1 != compiledT2 {
 		t.Fatal("the parsed template must be reused")
 	}
+	// Forget it in memory, also by its name, so it is read from the file.
 	tpls.compiled.delete(fullPath)
+	tpls.byName.m.Store(nil)
 	if got := execute(t, tpls, "page", Stash{"title": "C"}); got != "<p>C</p>" {
 		t.Fatalf("from the compiled file: got %q", got)
 	}
