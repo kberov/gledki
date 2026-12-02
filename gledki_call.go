@@ -163,10 +163,12 @@ func init() {
 }
 
 // setBuiltin returns the builtin Set. It is made by [StashFunc2], but has no
-// value: it writes to the stash, and its TagFunc writes nothing.
+// value: it writes to the stash, and its TagFunc writes nothing. Its second
+// parameter keeps a call, as x := func() T { … } in Go keeps a closure.
 func setBuiltin() *builtin {
 	b := StashFunc2(set).b
 	b.result, b.value = nil, nil
+	b.params[1].kept = true
 	return b
 }
 

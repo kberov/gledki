@@ -12,21 +12,22 @@ import (
 // It is called by [registerTestFuncs].
 func registerNestedFuncs() {
 	Func("Anything", StashFunc0(anything))
-	Func("IsAdmin", StashFunc0(isAdmin))
+	Func("IsRoot", StashFunc0(isRoot))
 	Func("Is", StashFunc1(is))
 	Func("PathP", StashFunc0(pathP))
 	Func("Bold", StashFunc0(bold))
 	Func("Day", StashFunc0(day))
 	Func("Show", StashFunc1(show))
 	Func("Wrap", StashFunc1(wrap))
+	Func("Tagged", StashFunc0(tagged))
 }
 
 // anything returns the value of "a" in the stash, so its result has the type
 // any.
 func anything(s Stash) any { return s["a"] }
 
-// isAdmin returns the bool under "admin" in the stash.
-func isAdmin(s Stash) bool { b, _ := s["admin"].(bool); return b }
+// isRoot returns the bool under "admin" in the stash.
+func isRoot(s Stash) bool { b, _ := s["admin"].(bool); return b }
 
 // is returns the bool under `key` in the stash.
 func is(s Stash, key string) bool { b, _ := s[key].(bool); return b }
@@ -47,15 +48,18 @@ func show(_ Stash, s fmt.Stringer) string { return s.String() }
 // wrap returns the TagFunc it gets, so it writes the nested call.
 func wrap(_ Stash, f TagFunc) TagFunc { return f }
 
+// tagged returns [writeTag], so the output shows the tag it gets.
+func tagged(Stash) TagFunc { return writeTag }
+
 // nestedCases are the cases of [TestNestedCalls].
 var nestedCases = []callCase{
 	{name: "message names nested call", files: page("${If(Anything(), `x`)}"),
 		stash: Stash{"a": "yes"}, panics: "If(Anything(), `x`): argument 1 (Anything()) is string, not bool"},
-	{name: "if true", files: page("[${If(IsAdmin(), `a`)}]"), stash: Stash{"admin": true}, want: "[a]"},
-	{name: "if false", files: page("[${If(IsAdmin(), `a`)}]"), stash: Stash{"admin": false}, want: "[]"},
-	{name: "ifelse", files: page("${IfElse(IsAdmin(), `a`, `b`)}"), stash: Stash{"admin": false}, want: "b"},
-	{name: "unless", files: page("${Unless(IsAdmin(), `a`)}"), stash: Stash{"admin": false}, want: "a"},
-	{name: "unchosen exec not run", files: page("[${If(IsAdmin(), Exec(`missing`))}]"),
+	{name: "if true", files: page("[${If(IsRoot(), `a`)}]"), stash: Stash{"admin": true}, want: "[a]"},
+	{name: "if false", files: page("[${If(IsRoot(), `a`)}]"), stash: Stash{"admin": false}, want: "[]"},
+	{name: "ifelse", files: page("${IfElse(IsRoot(), `a`, `b`)}"), stash: Stash{"admin": false}, want: "b"},
+	{name: "unless", files: page("${Unless(IsRoot(), `a`)}"), stash: Stash{"admin": false}, want: "a"},
+	{name: "unchosen exec not run", files: page("[${If(IsRoot(), Exec(`missing`))}]"),
 		stash: Stash{"admin": false}, want: "[]"},
 	{name: "string param", files: page("${Upper(Hello())}"), stash: Stash{"name": "Ana"}, want: "HELLO, ANA"},
 	{name: "two arguments", files: page("${Upper(Pick(`t`, `1`))}"), stash: Stash{"t": "1"}, want: "SELECTED"},
@@ -64,6 +68,10 @@ var nestedCases = []callCase{
 	{name: "nested args then next call",
 		files: page("[${IfElse(Is(`k`), Pick(`t`, `1`), `c`)}|${IfElse(n, `x`, `y`)}]"),
 		stash: Stash{"k": true, "t": "1", "n": false}, want: "[selected|y]"},
+	{name: "key inside now", files: page("${If(Is(k), `x`)}"), stash: Stash{"k": "f", "f": true}, want: "x"},
+	{name: "field inside now", files: page("${If(Is(p.FirstName), `x`)}"),
+		stash: Stash{"p": &person{FirstName: "f"}, "f": true}, want: "x"},
+	{name: "now inside now", files: page("${If(Is(PathP()), `x`)}"), stash: Stash{"p": true}, want: "x"},
 	{name: "eager inside unchosen branch", files: page("[${If(u, Upper(Hello()))}]"),
 		stash: Stash{"u": false, "name": "Ana"}, want: "[]"},
 	{name: "any fits", files: page("${If(Anything(), `x`)}"), stash: Stash{"a": true}, want: "x"},
@@ -71,7 +79,9 @@ var nestedCases = []callCase{
 		stash: Stash{}, panics: "argument 1 (Anything()) is <nil>, not bool"},
 	{name: "assignable converted", files: page("${Raw(Bold())}"), stash: Stash{}, want: "<b>"},
 	{name: "interface param", files: page("${Show(Day())}"), stash: Stash{}, want: "Monday"},
-	{name: "tagfunc param deferred", files: page("${Wrap(Hello())}"), stash: Stash{"name": "Ana"}, want: "Hello, Ana"},
+	{name: "any gets value", files: page("${Type(IsRoot())}"), stash: Stash{"admin": true}, want: "bool true"},
+	{name: "any gets string", files: page("${Type(Hello())}"), stash: Stash{"name": "Ana"}, want: "string Hello, Ana"},
+	{name: "tagfunc passed", files: page("${Wrap(Tagged())}"), stash: Stash{}, want: "Wrap(Tagged())"},
 	{name: "set keeps call", files: page("${Set(`x`, Hello())}${x}|${Set(`name`, `Bo`)}${x}"),
 		stash: Stash{"name": "Ana"}, want: "Hello, Ana|Hello, Bo"},
 }
@@ -89,13 +99,16 @@ type nestedCompileCase struct {
 var nestedCompileCases = []nestedCompileCase{
 	{"string for bool", "${If(Hello(), `x`)}", "If(Hello(), `x`): argument 1: Hello() returns string, not bool"},
 	{"if has no value", "${If(If(u, `a`), `x`)}",
-		"If(If(u, `a`), `x`): argument 1: If(u, `a`) has no value, so it cannot be a bool"},
+		"If(If(u, `a`), `x`): argument 1: If(u, `a`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
 	{"exec has no value", "${Upper(Exec(`p`))}",
-		"Upper(Exec(`p`)): argument 1: Exec(`p`) has no value, so it cannot be a string"},
-	{"set has no value", "${If(Set(`k`, `v`), `x`)}", "If(Set(`k`, `v`), `x`): argument 1: Set(`k`, `v`) has no value, so it cannot be a bool"},
+		"Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
+	{"set has no value", "${If(Set(`k`, `v`), `x`)}", "If(Set(`k`, `v`), `x`): argument 1: Set(`k`, `v`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
 	{"named type", "${Label(Hello())}", "Label(Hello()): argument 1: Hello() returns string, not gledki.code"},
 	{"tagfunc for bool", "${If(Mark(`k`), `x`)}",
 		"If(Mark(`k`), `x`): argument 1: Mark(`k`) returns fasttemplate.TagFunc, not bool"},
+	{"string for tagfunc", "${Wrap(Hello())}", "Wrap(Hello()): argument 1: Hello() returns string, not fasttemplate.TagFunc"},
+	{"exec for any", "${Type(Exec(`p`))}", "Type(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
+	{"if for any", "${Type(If(u, `a`))}", "Type(If(u, `a`)): argument 1: If(u, `a`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
 	{"deep error", "${IfElse(u, `a`, Upper(Count()))}", "Upper(Count()): argument 1: Count() returns int, not string"},
 }
 
@@ -123,7 +136,7 @@ func TestNestedAllocs(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		"ifkey.htm":    "<p>${If(u, `a`)}</p>",
-		"ifnow.htm":    "<p>${If(IsAdmin(), `a`)}</p>",
+		"ifnow.htm":    "<p>${If(IsRoot(), `a`)}</p>",
 		"upperkey.htm": "<p>${Upper(v)}</p>",
 		"uppernow.htm": "<p>${Upper(Hello())}</p>",
 	})

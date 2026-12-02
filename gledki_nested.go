@@ -5,35 +5,37 @@ import (
 	"reflect"
 )
 
-// tagFuncType is the type [TagFunc]. A parameter of this type, as one of type
-// any, gets a nested call deferred (see [nestedKind]).
-var tagFuncType = reflect.TypeFor[TagFunc]()
-
 // nestedKind decides, when the template is compiled, how the call `inner` is
-// passed as the argument `i` (from 0) of the call `outer`. `T` is the type of
-// the parameter, `R` the type of the result of `inner`:
+// passed as the argument `i` (from 0) of the call `outer`, as in Go. `T` is
+// the type of the parameter, `R` the type of the result of `inner`:
 //
-//  1. `T` is any or TagFunc: argCall, deferred. The outer call gets a
-//     [TagFunc], which runs `inner` only when it is written. So a part of If,
-//     which is not chosen, is not run, and Set keeps the call.
-//  2. `inner` has no value (If, IfElse, Unless, Exec, Set): an error.
-//  3. `R` is any: argNow; [arg] checks the type of the result at execution.
-//  4. `R` is assignable to `T`, as in Go: argNow. The returned type is `T`,
-//     when the result must be converted to it (see [argument.to]).
-//  5. Otherwise: an error.
+//  1. The parameter is a part of If, IfElse or Unless ([param.written]) or the
+//     value of Set ([param.kept]): argCall, deferred. The outer call gets a
+//     [TagFunc], which runs `inner` only when it is written. So a part, which
+//     is not chosen, is not run, as a branch of if in Go, and Set keeps the
+//     call, as a closure.
+//  2. Anywhere else `inner` runs at once, before the outer call, as f(g()) in
+//     Go:
+//     - `inner` has no value (If, IfElse, Unless, Exec, Set): an error;
+//     - `R` is any: argNow; [arg] checks the type of the result at execution;
+//     - `R` is assignable to `T`, also to any or TagFunc: argNow. The returned
+//     type is `T`, when the result must be converted to it (see
+//     [argument.to]);
+//     - otherwise: an error.
 func nestedKind(outer *call, i int, inner *call) (argKind, reflect.Type, error) {
-	t, r := outer.fn.params[i].typ, inner.fn.result
+	p, r := outer.fn.params[i], inner.fn.result
 	switch {
-	case t == anyType || t == tagFuncType:
+	case p.written || p.kept:
 		return argCall, nil, nil
 	case r == nil:
-		return 0, nil, fmt.Errorf("%s: argument %d: %s has no value, so it cannot be a %s", outer.text, i+1, inner.text, t)
+		return 0, nil, fmt.Errorf("%s: argument %d: %s has no value; only a part of If, IfElse or Unless and the value of Set can be such a call",
+			outer.text, i+1, inner.text)
 	case r == anyType:
 		return argNow, nil, nil
-	case r.AssignableTo(t):
-		return argNow, conversionTo(r, t), nil
+	case r.AssignableTo(p.typ):
+		return argNow, conversionTo(r, p.typ), nil
 	}
-	return 0, nil, fmt.Errorf("%s: argument %d: %s returns %s, not %s", outer.text, i+1, inner.text, r, t)
+	return 0, nil, fmt.Errorf("%s: argument %d: %s returns %s, not %s", outer.text, i+1, inner.text, r, p.typ)
 }
 
 // anyType is the type any.
@@ -61,7 +63,9 @@ func (a *argument) nowValue(e *execution) any {
 
 // value runs the call `c` in the execution `e` and returns its result (see
 // [builtin.value]). The arguments get their values as in [call.run]; the loop
-// is repeated here, so that run stays without extra calls.
+// is repeated here, so that run stays without extra calls. Only a function of
+// the user has a value, and its parameters are never written or kept, so no
+// argument here is of kind argCall (see [nestedKind]).
 func (c *call) value(e *execution) any {
 	if len(c.args) == 0 {
 		return c.fn.value(e, c, nil)
@@ -76,8 +80,6 @@ func (c *call) value(e *execution) any {
 			v = keyValue(e.stash, a.text)
 		case argLiteral:
 			v = a.value
-		case argCall:
-			v = a.call.tagFunc(e)
 		case argField:
 			v = a.field.value(e.stash)
 		case argNow:
