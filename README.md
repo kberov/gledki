@@ -225,21 +225,22 @@ package documentation.
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki and text/template (i5-6300U, Go 1.27.4). fasttemplate itself, without
-Gledki, executes only the pages with values and TagFuncs, because it has no
-numbers, fields, calls, Exec or include:
+Gledki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13 (trixie)).
+fasttemplate itself, without Gledki, executes only the pages with values and
+TagFuncs, because it has no numbers, fields, calls, Exec or include:
 
-| page                         | Gledki           | fasttemplate       | text/template      |
-|------------------------------|------------------|--------------------|--------------------|
-| 20 values                    | 0.77µs, 0 allocs | 1.2µs, 20 allocs   | 6.3µs, 42 allocs   |
-| 20 TagFuncs                  | 0.77µs, 0 allocs | 0.68µs, 0 allocs   | 10.9µs, 42 allocs  |
-| 20 numbers                   | 1.7µs, 20 allocs | –                  | 6.9µs, 42 allocs   |
-| 20 fields of a struct        | 2.5µs, 0 allocs  | –                  | 11.7µs, 62 allocs  |
-| 20 choices (`IfElse`)        | 2.5µs, 1 alloc   | –                  | 4.7µs, 42 allocs   |
-| 20 calls of a function       | 3.9µs, 1 alloc   | –                  | 20.9µs, 102 allocs |
-| 5 parts with `Exec`          | 1.3µs, 1 alloc   | –                  | 2.9µs, 22 allocs   |
-| 5 parts with `Exec` and `If` | 2.0µs, 6 allocs  | –                  | 4.0µs, 32 allocs   |
-| 5 parts with `include`       | 0.27µs, 0 allocs | –                  | 2.9µs, 22 allocs   |
+| page                                   | Gledki           | fasttemplate     | text/template      |
+|----------------------------------------|------------------|------------------|--------------------|
+| 20 values                              | 0.66µs, 0 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
+| 20 TagFuncs                            | 0.63µs, 0 allocs | 0.64µs, 0 allocs | 10.1µs, 42 allocs  |
+| 20 numbers                             | 1.5µs, 20 allocs | –                | 6.3µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 2.3µs, 0 allocs  | –                | 10.8µs, 62 allocs  |
+| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | –                | 4.4µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | –                | 7.3µs, 42 allocs   |
+| 20 calls of a function                 | 3.6µs, 1 alloc   | –                | 19.8µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.88µs, 1 alloc  | –                | 2.6µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | –                | 3.8µs, 32 allocs   |
+| 5 parts with `include`                 | 0.19µs, 0 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
