@@ -24,6 +24,16 @@ See the tests and sample templates for usage examples.
 
 # Terms
 
+Basic:
+
+  - Tag or placeholder - the identifier between the delimiters ${ and }. Note
+    that the tag is everything, including spaces. For `${ a tag }` the tag
+    is ` a tag `. During preprocessing Gledki removes the leading and
+    trailing spaces.
+  - Stash - a map[string]any. It is used to assign any type of data to a
+    key, so that the tags, which match the keys, are replaced with their
+    values.
+
 The documentation uses these words for the different forms of a template:
 
   - template file: a file on disk under one of the [Gledki.Roots], for
@@ -99,8 +109,8 @@ the call does not run.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
-them. An end tag inside a literal (`${IfElse(a, `}`, `x`)}`) ends the tag, so
-such a call is a compile error. Nested Exec calls are limited by
+them. An end delimiter inside a literal (`${IfElse(a, `}`, `x`)}`) ends the
+tag, so such a call is a compile error. Nested Exec calls are limited by
 [Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
 itself, starts the count again.
 
@@ -170,12 +180,12 @@ The value is taken in this order, when the tag is written or when the call
 runs:
 
   - When the stash has a key with the whole name ("user.FirstName"), it is the
-    value of this key, also when it is nil.
-  - Otherwise it is the field of the struct under the key user. The struct can
-    be a value or a pointer, but not a pointer to a pointer. Because it is read
-    only then, a value, which a call before it has put under user, is seen,
-    also in the templates executed with Exec. A call kept with Set reads the
-    field each time it runs.
+    the key itself, also when it is nil.
+  - Otherwise it is resolved as the field of the struct under the key `user`.
+    The struct can be a value or a pointer, but not a pointer to a pointer.
+    Because it is read only then, a value, which a call before it has put under
+    user, is seen, also in the templates executed with Exec. A call kept with
+    Set reads the field each time it runs.
   - Otherwise there is no value. A tag writes nothing, and an argument is nil,
     as for a missing key. So a missing condition panics. This is so, when the
     stash is nil or has no key user, when the value under it is nil, a nil
@@ -190,10 +200,11 @@ method there is no value. The fields of embedded structs work as in Go:
 ${user.ID} also writes the field ID of a struct, which is embedded in the
 struct under user.
 
-In a tag a field is written as a value in the stash is (see Values). So a bool,
-a type of the program and a pointer (*string) panic, and a nil interface writes
-nothing. A [TagFunc] is called with the whole name (user.Body) as its tag. A
-nil TagFunc panics, also when it is a field, which the program has not set.
+In a tag a field is written the same way a value in the stash is (see Values).
+So a bool, a type of the program and a pointer (*string) panic, and a nil
+interface writes nothing. A [TagFunc] is called with the whole name (user.Body)
+as its tag. A nil TagFunc panics, also when it is a field, which the program
+has not set.
 
 As an argument a field keeps its own type and value, and nothing is converted.
 Its type is checked when the call runs, as for a value from the stash: a bool
@@ -201,7 +212,7 @@ can be a condition, and a field of `type Code string` fits a parameter of type
 Code. For a field of an interface type the argument is the value in it. A
 TagFunc is called with the whole name as its tag here too. A function can also
 take the whole struct: for ${Badge(user)} its parameter is a *User, when the
-stash has a pointer.
+stash contains a key with associated pointer to a User struct as its value.
 
 A template can write any exported field of a struct in the stash:
 ${user.LoginPassword} writes the password. Gledki reads only the fields, which
@@ -224,11 +235,11 @@ a data race, as anywhere in Go. Each execution still needs its own stash.
 The place of a field is looked for by name once and is remembered for the last
 type under the key. When structs of different types take turns under one key,
 it is looked for each time, which is slower. The same is true, when
-[CacheTemplates] is false. A tag writes a string and a []byte without an
-allocation, and for a number only its text may be allocated. As an argument, a
-string field from a pointer to a struct usually costs one allocation each time
-the call runs, and a bool costs none. For a value, which is used many times, a
-key of its own is cheaper:
+[CacheTemplates] is false. A tag associated with a string and a []byte is
+written to the output buffer without an allocation, and for a number only its
+text may be allocated. As an argument, a string field from a pointer to a
+struct usually costs one allocation each time the call runs, and a bool costs
+none. For a value, which is used many times, a key of its own is cheaper:
 
 	stash["firstName"] = user.FirstName
 
@@ -280,22 +291,22 @@ be a condition.
 
 # How a call runs
 
-When the execution reaches a call tag, three things happen. First the arguments
-get their values: a stash key its value, a dotted name the value of the field
-(or of the key with the whole name), a literal its ready value and a nested
-call a TagFunc, which runs that call. Then the function is called with these
-values. Last, its result is written at the place of the tag, as a stash value
-is (see Values): a TagFunc is called with the writer. If, IfElse and Unless
-choose one of their arguments and write it there, so a nested call, which is
-not chosen, is never run. So the calls are higher-order functions: they take
-functions, and nothing is executed until a TagFunc is called with the writer.
-(The Go functions [If], [IfElse] and [Unless], used in a stash, return a
-TagFunc, which writes the chosen argument; in a template the choice is written
-at once, without making it.) A function of the user gets a nested call as a
-TagFunc too, so its parameter for it must be any or TagFunc. Set keeps such a
-TagFunc as it is, not what it writes: after ${Set(`x`, Exec(`p`))} every ${x}
-executes the file `p` again, and after ${Set(`x`, If(u, `a`))} every ${x} reads
-u again.
+When the execution reaches a tag, which is parsed as a call, three things
+happen. First the arguments get their values: a stash key its value, a dotted
+name the value of the field (or of the key with the whole name), a literal its
+ready value and a nested call a TagFunc, which runs that call. Then the
+function is called with these values. Last, its result is written at the place
+of the tag, as a stash value is (see Values): a TagFunc is called with the
+writer. If, IfElse and Unless choose one of their arguments and write it there,
+so a nested call, which is not chosen, is never run. This works, because the
+calls are higher-order functions: they take functions, and nothing is executed
+until a TagFunc is called with the writer. (The Go functions [If], [IfElse] and
+[Unless], used in a stash, return a TagFunc, which writes the chosen argument;
+in a template the choice is written at once, without making it.) A function of
+the user gets a nested call as a TagFunc too, so its parameter for it must be
+any or TagFunc. Set keeps such a TagFunc as it is, not what it writes: after
+${Set(`x`, Exec(`p`))} every ${x} executes the file `p` again, and after
+${Set(`x`, If(u, `a`))} every ${x} reads u again.
 
 # Functions of the user
 
@@ -328,10 +339,10 @@ is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
 	}
 
 The stash of the current execution is passed first, and the function may also
-write to it: a written value is seen by the tags after the call and by the
-templates executed with Exec after it. A written key, equal to the content of a
-later call tag, wins over that call, as any stash key does. So, as with Set, a
-stash must not be shared by executions, which run at the same time (see
+write to the stash: a written value is seen by the tags after the call and by
+the templates executed with Exec after it. A written key, equal to the content
+of a later call tag, wins over that call, as any stash key does. So, as with
+Set, a stash must not be shared by executions, which run at the same time (see
 [Gledki.Exec]).
 */
 package gledki
@@ -518,17 +529,17 @@ be used by any of the methods [Gledki.FtExec], [Gledki.FtExecStd],
   - Every call of a builtin (see Calls in the package documentation) is
     checked: a wrong call is an error with the template file and the line; a
     call of an unknown function stays a placeholder and is logged as a
-    warning, like a start tag without an end tag.
+    warning, like a start delimiter without an end delimiter.
   - The compiled text is parsed into a parsed template (a
     [fasttemplate.Template] object): every placeholder is found once, so that
     executing it later only writes the output.
   - Every template text (of the template file, of its wrapper and of the
-    included files) is checked for a start tag without an end tag, also one
-    followed by another start tag before the next end tag. The first one is
-    logged as a warning with the template file and the line, and
-    [Gledki.MustCompile] panics with it. As in v0.7.8 it is not an error:
-    when the compiled text cannot be parsed, it is executed without parsing
-    it in advance and such a start tag is written as it is.
+    included files) is checked for a start delimiter without an end delimiter,
+    also one followed by another start delimiter before the next end delimiter.
+    The first one is logged as a warning with the template file and the line,
+    and [Gledki.MustCompile] panics with it. As in v0.7.8 it is not an error:
+    when the compiled text cannot be parsed, it is executed without parsing it
+    in advance and such a start delimiter is written as it is.
   - If [CacheTemplates] is true, the compiled template (the compiled text
     and its parsed template) is kept in memory, in a private map attached to
     *Gledki (the current instance), for subsequent use during the same run of
@@ -564,9 +575,9 @@ func (t *Gledki) Compile(path string) (string, error) {
 
 /*
 MustCompile does the same as [Gledki.Compile], but panics in case of any
-error: a template file, which cannot be read, or a start tag without an end
-tag in one of the template texts. The panic message names the template file
-and the line of the start tag. Use it during development (with
+error: a template file, which cannot be read, or a start delimiter without an
+end delimiter in one of the template texts. The panic message names the
+template file and the line of the start delimiter. Use it during development (with
 [CacheTemplates] false, so that every template file is checked) or at the
 start of the application to see at once that a template is broken.
 */
@@ -608,7 +619,8 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 	compiledT = t.parse(text)
 	compiledT.tagErr = tCheck.err
 	if compiledT.tpl == nil && compiledT.tagErr == nil {
-		compiledT.tagErr = fmt.Errorf("template file %s: start tag %q without end tag", path, t.Tags[0])
+		compiledT.tagErr = fmt.Errorf(
+			"template file %s: start delimiter %q without end delimiter", path, t.Tags[0])
 	}
 	if compiledT.tagErr != nil {
 		t.Logger.Warn(compiledT.tagErr)
@@ -643,8 +655,9 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 	compiledT := t.parse(string(data))
 	if compiledT.tpl == nil {
 		// Compile it again from the template files, so that the template
-		// file with the start tag without an end tag is reported.
-		return nil, fmt.Errorf("compiled file %s: start tag %q without end tag",
+		// file with the start delimiter without an end delimiter is reported.
+		return nil, fmt.Errorf(
+			"compiled file %s: start delimiter %q without end delimiter",
 			fullPath+CompiledSuffix, t.Tags[0])
 	}
 	if compiledT.callErr != nil {

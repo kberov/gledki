@@ -39,10 +39,10 @@ func TestExecuteKeepsParsedTemplate(t *testing.T) {
 	}
 }
 
-// TestCompileUnclosedTag checks that a start tag without an end tag works as
-// in v0.7.8 (it is written as it is), but is reported with the template file
-// and the line, where it is: as a warning by Compile and as a panic by
-// MustCompile.
+// TestCompileUnclosedTag checks that a start delimiter without an end delimiter
+// works as in v0.7.8 (it is written as it is), but is reported with the
+// template file and the line, where it is: as a warning by Compile and as a
+// panic by MustCompile.
 func TestCompileUnclosedTag(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
@@ -61,7 +61,7 @@ func TestCompileUnclosedTag(t *testing.T) {
 	if err != nil || text != "Price ${x}\n<script>var a = \"${\";</script>" {
 		t.Fatalf("Compile: got %q, %v", text, err)
 	}
-	if want := "page.htm, line 2: start tag"; !strings.Contains(logged.String(), want) {
+	if want := "page.htm, line 2: start delimiter"; !strings.Contains(logged.String(), want) {
 		t.Errorf("the warning must contain %q, got %q", want, logged.String())
 	}
 	var out strings.Builder
@@ -85,7 +85,7 @@ func TestCompileUnclosedTag(t *testing.T) {
 			t.Fatalf("Exec must work as in v0.7.8, got %q, %v", out.String(), err)
 		}
 	})
-	t.Run("end tag of a later tag", func(t *testing.T) {
+	t.Run("end delimiter of a later tag", func(t *testing.T) {
 		if msg := panicMessage(func() { tpls.MustCompile("same") }); !strings.Contains(msg, "same.htm, line 1") {
 			t.Errorf("MustCompile must find it, got %q", msg)
 		}

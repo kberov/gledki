@@ -28,7 +28,8 @@ import (
 // which needs other values while the template is executed, can take them from
 // the same `stash`.
 //
-// A start tag without an end tag is written as it is (see [Gledki.Compile]).
+// A start delimiter without an end delimiter is written as it is (see
+// [Gledki.Compile]).
 //
 // Exec panics, when:
 //   - a value to write is not a []byte, a string, an integer, a float or a
@@ -82,7 +83,8 @@ func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) 
 		return 0, nil
 	}
 	if compiledT.tpl == nil {
-		// A start tag without an end tag: it is written as it is, as in v0.7.8.
+		// A start delimiter without an end delimiter: it is written as it is,
+		// as in v0.7.8.
 		return fasttemplate.ExecuteFunc(compiledT.text, t.Tags[0], t.Tags[1], w, f)
 	}
 	return compiledT.tpl.ExecuteFunc(w, f)
