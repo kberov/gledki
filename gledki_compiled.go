@@ -15,9 +15,9 @@ import (
 // executing it ([Gledki.Exec]) only writes the output. The parsed template
 // does not copy the compiled text: its parts are parts of the compiled text.
 //
-// If a start tag has no end tag, the compiled text cannot be parsed. Then
-// `tpl` is nil and the compiled text is executed as in v0.7.8, without
-// parsing it in advance: such a start tag is written as it is.
+// If a start delimiter has no end delimiter, the compiled text cannot be
+// parsed. Then `tpl` is nil and the compiled text is executed as in v0.7.8,
+// without parsing it in advance: such a start delimiter is written as it is.
 type compiledTemplate struct {
 	text string
 	tpl  *fasttemplate.Template
@@ -25,16 +25,19 @@ type compiledTemplate struct {
 	// content. They are only read after parse, so many goroutines can use
 	// them at the same time.
 	calls map[string]*call
+	// fields are the dotted names in the compiled text, by the tag content.
+	// Like calls, the map is only read after parse. A field remembers where
+	// it was found in a way, which is safe for many goroutines.
+	fields map[string]*field
 	// callErr is the first wrong call of a builtin in the compiled text. It
 	// can only be found in a compiled file, which was changed by hand or
 	// written by an older version: preprocess does not let a wrong call into
 	// a compiled text.
 	callErr error
-	// tagErr is the first problem, found in the template texts while
-	// compiling – a start tag without an end tag or a call of an unknown
-	// function – with the template file and the line.
-	// It is nil, when the compiled template is taken from a compiled file,
-	// which can be parsed.
+	// tagErr is the first problem, found in the template texts while compiling
+	// – a start delimiter without an end delimiter or a call of an unknown
+	// function – with the template file and the line. It is nil, when the
+	// compiled template is taken from a compiled file, which can be parsed.
 	tagErr error
 }
 
@@ -69,9 +72,10 @@ func (c *compiledMap) delete(path string) {
 
 // parse parses the compiled text `text` into a parsed template with the
 // [Gledki.Tags] of this instance and returns both as a compiled template,
-// together with the ready calls in it (see [Gledki.parseCalls]). If a start
-// tag has no end tag, the parsed template is nil, but the calls before that
-// tag are still made: they run, while the start tag is written as it is.
+// together with the ready calls and the dotted names in it (see
+// [Gledki.parseCalls]). If a start delimiter has no end delimiter, the parsed
+// template is nil, but the calls and the dotted names before that tag are still
+// made: they are written, while the start delimiter is written as it is.
 func (t *Gledki) parse(text string) *compiledTemplate {
 	compiledT := &compiledTemplate{text: text}
 	if tpl, err := fasttemplate.NewTemplate(text, t.Tags[0], t.Tags[1]); err == nil {
@@ -82,10 +86,12 @@ func (t *Gledki) parse(text string) *compiledTemplate {
 }
 
 // parseCalls finds every tag in the compiled text of `compiledT` and keeps
-// the ready calls of builtins in compiledT.calls. Only a tag content with "("
-// is given to [parseCall], so the other placeholders cost nothing more than
-// finding them. The first wrong call is kept in compiledT.callErr; a call of
-// an unknown function stays a placeholder.
+// the ready calls of builtins in compiledT.calls and the dotted names in
+// compiledT.fields. Only a tag content with "(" is given to [parseCall], and
+// any other one to [compiledTemplate.addField], which parses only a content
+// with a dot. So the other placeholders cost nothing more than finding them.
+// The first wrong call is kept in compiledT.callErr; a call of an unknown
+// function stays a placeholder.
 func (t *Gledki) parseCalls(compiledT *compiledTemplate) {
 	start, end := t.Tags[0], t.Tags[1]
 	text := compiledT.text
@@ -102,6 +108,7 @@ func (t *Gledki) parseCalls(compiledT *compiledTemplate) {
 		content := text[:j]
 		text = text[j+len(end):]
 		if !strings.Contains(content, "(") {
+			compiledT.addField(content)
 			continue
 		}
 		c, err := parseCall(content)
@@ -117,11 +124,27 @@ func (t *Gledki) parseCalls(compiledT *compiledTemplate) {
 	}
 }
 
+// addField keeps the dotted name, which the tag content `content` is. Any
+// other content stays a placeholder. So does a dotted name with spaces around
+// the dot, which only a compiled file of an older version can have:
+// [preprocessor.placeholder] removes them.
+func (c *compiledTemplate) addField(content string) {
+	f := parseField(content)
+	if f == nil || f.text != content {
+		return
+	}
+	if c.fields == nil {
+		c.fields = make(map[string]*field)
+	}
+	c.fields[content] = f
+}
+
 // tagCheck keeps the first problem, found in the template texts of one
 // compilation (the main template file, its wrapper and the included files): a
-// start tag without an end tag or a call of an unknown function. It is not an
-// error: [Gledki.Compile] logs it as a warning and [Gledki.MustCompile] panics
-// with it. One tagCheck is used by one compilation only.
+// start delimiter without an end delimiter or a call of an unknown function. It
+// is not an error: [Gledki.Compile] logs it as a warning and
+// [Gledki.MustCompile] panics with it. One tagCheck is used by one compilation
+// only.
 type tagCheck struct {
 	err error
 }
@@ -134,11 +157,11 @@ func (tCheck *tagCheck) note(err error) {
 	}
 }
 
-// check looks in the template text `text` of the template file `fullPath`
-// for a start tag without an end tag. A start tag is without an end tag also
-// when another start tag comes before its end tag (`a ${x b ${y}`): then
-// fasttemplate would take `x b ${y` as the name of one placeholder. Only the
-// first such start tag of a compilation is kept.
+// check looks in the template text `text` of the template file `fullPath` for a
+// start delimiter without an end delimiter. A start delimiter is without an end
+// delimiter also when another start delimiter comes before its end delimiter
+// (`a ${x b ${y}`): then fasttemplate would take `x b ${y` as the name of one
+// placeholder. Only the first such start delimiter of a compilation is kept.
 func (tCheck *tagCheck) check(t *Gledki, fullPath, text string) {
 	if tCheck.err != nil {
 		return
@@ -153,7 +176,7 @@ func (tCheck *tagCheck) check(t *Gledki, fullPath, text string) {
 		rest := text[i+len(start):]
 		j := strings.Index(rest, end)
 		if j < 0 || strings.Contains(rest[:j], start) {
-			tCheck.err = fmt.Errorf("template file %s, line %d: start tag %q without end tag",
+			tCheck.err = fmt.Errorf("template file %s, line %d: start delimiter %q without end delimiter",
 				fullPath, 1+strings.Count(text[:i], "\n"), start)
 			return
 		}

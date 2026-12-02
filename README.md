@@ -1,6 +1,7 @@
 # Gledki (Гледки)
-Package gledki provides a templates, data manager and preprocessor for
-[fasttemplate](https://github.com/valyala/fasttemplate)
+Package gledki provides a templates and data manager, and a preprocessor for
+[fasttemplate](https://github.com/valyala/fasttemplate). Gledki writes with
+ its own fasttemplate.TagFunc-s into a bytebufferpool.ByteBuffer.
 
 Because fasttemplate is minimalisitic, the need for this wrapper arose. Two
 template directives were implemented – `wrapper` and `include`. They make
@@ -49,7 +50,8 @@ if err != nil {
 tpls.Logger.SetLevel(log.DEBUG)
 // …
 // Later… many times, for example in every HTTP request, each in its own
-// goroutine and with its own stash (string, []byte, gledki.TagFunc).
+// goroutine and with its own stash (string, []byte, integers, floats,
+// gledki.TagFunc).
 stash := gl.Stash{"generator": "Гледки", "title": "Hello"}
 stash["body"] = gl.TagFunc(func(w io.Writer, _ string) (int, error) {
 	// Entries of the stash of this execution can be changed from within
@@ -97,21 +99,36 @@ values have to be prepared in Go:
 <p>${Unless(signedIn, `Please sign in.`)}</p>
 ${If(showForm, Exec(`partials/form`))}
 ${Set(`title`, `Books`)}${Exec(`partials/head`)}
+${Set(`showCount`, true)}${If(showCount, count)} of ${IfElse(full, 10, 5)}
+${If(user.Enabled, user.FirstName)}
 ```
 
 - `If`, `IfElse` and `Unless` write one of their arguments; the condition must
-  be a bool in the stash. A template cannot negate a condition, so use
-  `Unless(a, …)` instead of `If(!a, …)`.
+  be a bool in the stash or a bool field, or `true` or `false`. A template
+  cannot negate a condition, so use `Unless(a, …)` instead of `If(!a, …)`.
 - `Exec` executes another template file with the same stash.
 - `Set` writes a value in the stash; the tags after it and the templates
   executed with `Exec` after it see the value.
-- An argument is a stash key, a string literal or a nested call. A nested call
-  runs only when it is written, so above the form is executed only when
-  `showForm` is true.
+- An argument is a stash key, a field of a struct in the stash (see Dot
+  notation), a literal or a nested call. A literal is a string, a number (also
+  negative) or `true`, `false` or `nil`, which mean the same as in Go and are
+  never stash keys as arguments. It gets the type of its parameter when the
+  template is compiled, so nothing is converted at execution; one, which does
+  not fit, is a compile error. Values from the stash and fields are not
+  converted. A nested call runs only when it is written, so the file
+  `partials/form.htmc` above is executed only when `showForm` is true.
+
+A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float;
+`nil` writes nothing. Floats are written in the shortest form (2.50 as 2.5), so
+for another format, for example of money, put a string in the stash. A string
+is also cheaper for a number, which is written many times. A bool and named
+types (`type Cents int64`) panic, and so does any number in `FtExec` and its
+siblings. They are deprecated: use `Exec`.
 
 The calls are parsed once, when the template is compiled; a wrong call is a
-compile error with the file and the line. A template sees only the stash and
-the registered functions: it cannot reach anything else in the program.
+compile error with the file and the line. A template sees only the stash, the
+exported fields of the structs in it (see Dot notation) and the registered
+functions: it cannot reach anything else in the program.
 
 The program can register its own functions in `init()`:
 
@@ -136,26 +153,69 @@ func selected(s gl.Stash, key, want string) string {
 The function gets the stash of the execution first and may also write to it,
 so a stash must not be shared by executions, which run at the same time.
 
+## Dot notation
+
+When a struct or a pointer to a struct is in the stash, a tag can write its
+fields, and a call can take them as arguments:
+
+```go
+stash := gl.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
+```
+
+```html
+<b>${user.FirstName}</b>${If(user.Enabled, ` ✓`)}
+```
+
+- The names are read as in Go, with spaces allowed around the dot. Fields of
+  embedded structs work too. There is only one dot, and calling methods is not
+  supported yet.
+- A key with the whole name (`"user.FirstName"`) in the stash comes first.
+- When the value, the field or the struct is missing, or the pointer is nil,
+  nothing is written, and an argument is nil, so a missing condition panics. A
+  wrong name is not reported when the template is compiled.
+- A tag writes a field as any other value: a bool, a named type and a pointer
+  (`*string`) panic. An argument keeps its type, so a field of type bool can be
+  a condition. Fields are not escaped.
+- **A template can write any exported field of a struct in the stash:
+  `${user.LoginPassword}` writes the password.** Only the fields named in the
+  templates are read, but the programmer is responsible for what is put in the
+  stash and for who may write templates. When a struct has secret fields, put
+  another one, with only the allowed fields, in the stash.
+- A struct must not be changed by another goroutine, while a template, which
+  reads it, is executed.
+- After an update from a version without dot notation, delete the compiled
+  files (`*.htmc`).
+
+All the rules are in the section [Dot
+notation](https://pkg.go.dev/github.com/kberov/gledki#hdr-Dot_notation) of the
+package documentation.
+
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki, text/template and html/template (i5-6300U, Go 1.26.4):
+Gledki and text/template (i5-6300U, Go 1.27.4). fasttemplate itself, without
+Gledki, executes only the pages with values and TagFuncs, because it has no
+numbers, fields, calls, Exec or include:
 
-| page                      | Gledki             | text/template       | html/template        |
-|---------------------------|--------------------|---------------------|----------------------|
-| 20 values                 | 0.78µs, 1 alloc    | 6.4µs, 42 allocs    | 21.8µs, 142 allocs   |
-| 20 choices (`IfElse`)     | 2.4µs, 2 allocs    | 4.9µs, 42 allocs    | 4.8µs, 42 allocs     |
-| 20 calls of a function    | 3.6µs, 2 allocs    | 21.3µs, 102 allocs  | 38.6µs, 182 allocs   |
-| 5 parts with `Exec`       | 1.7µs, 7 allocs    | 3.0µs, 22 allocs    | 6.9µs, 47 allocs     |
-| 5 parts with `include`    | 0.32µs, 1 alloc    | 3.0µs, 22 allocs    | 6.8µs, 47 allocs     |
+| page                         | Gledki           | fasttemplate       | text/template      |
+|------------------------------|------------------|--------------------|--------------------|
+| 20 values                    | 0.77µs, 0 allocs | 1.2µs, 20 allocs   | 6.3µs, 42 allocs   |
+| 20 TagFuncs                  | 0.77µs, 0 allocs | 0.68µs, 0 allocs   | 10.9µs, 42 allocs  |
+| 20 numbers                   | 1.7µs, 20 allocs | –                  | 6.9µs, 42 allocs   |
+| 20 fields of a struct        | 2.5µs, 0 allocs  | –                  | 11.7µs, 62 allocs  |
+| 20 choices (`IfElse`)        | 2.5µs, 1 alloc   | –                  | 4.7µs, 42 allocs   |
+| 20 calls of a function       | 3.9µs, 1 alloc   | –                  | 20.9µs, 102 allocs |
+| 5 parts with `Exec`          | 1.3µs, 1 alloc   | –                  | 2.9µs, 22 allocs   |
+| 5 parts with `Exec` and `If` | 2.0µs, 6 allocs  | –                  | 4.0µs, 32 allocs   |
+| 5 parts with `include`       | 0.27µs, 0 allocs | –                  | 2.9µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
 
-html/template escapes every value for HTML; Gledki and text/template do not.
-With Gledki, escape the values in Go, before they go into the stash.
+Neither Gledki nor text/template escapes the values. Escape them in Go, before
+they go into the stash.
 
 # TODO (May be some day...)
 

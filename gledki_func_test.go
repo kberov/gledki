@@ -24,7 +24,40 @@ func registerTestFuncs() {
 	Func("Upper", StashFunc1(upper))
 	Func("Mark", StashFunc1(mark))
 	Func("Fail", StashFunc0(fail))
+	Func("Count", StashFunc0(count))
+	Func("Price", StashFunc0(price))
+	Func("Cents", StashFunc0(getCents))
+	Func("Type", StashFunc1(typeOf))
+	Func("Keep", StashFunc2(keep))
+	Func("KeepText", StashFunc2(keepText))
+	Func("Label", StashFunc1(label))
+	Func("Raw", StashFunc1(raw))
+	Func("SwapUser", StashFunc0(swapUser))
+	Func("Badge", StashFunc1(badge))
 }
+
+// typeOf returns the type and the value of its argument.
+func typeOf(_ Stash, v any) string { return fmt.Sprintf("%T %v", v, v) }
+
+// keep returns `v`. It shows that its second argument must be an int64 and
+// costs nothing itself.
+func keep(_ Stash, v string, _ int64) string { return v }
+
+// keepText is [keep] with a string for its second argument.
+func keepText(_ Stash, v, _ string) string { return v }
+
+func label(_ Stash, c code) string { return "label:" + string(c) }
+
+func raw(_ Stash, b []byte) []byte { return b }
+
+// cents is a named integer type, as a program may have for money.
+type cents int64
+
+func count(Stash) int { return 12345 }
+
+func price(Stash) float64 { return 19.99 }
+
+func getCents(Stash) cents { return 5 }
 
 // errFail is the panic value of [fail].
 var errFail = errors.New("failed on purpose")
@@ -92,6 +125,9 @@ var funcCases = []callCase{
 		stash: Stash{"u": true, "t": "1"}, want: "[selected||selected]"},
 	{name: "set key not string", files: page("${Set(k, `T`)}"),
 		stash: Stash{"k": 5}, panics: "argument 1 (k) is int, not string"},
+	{name: "number results", files: page("${Count()}|${Price()}"), stash: Stash{}, want: "12345|19.99"},
+	{name: "named number result", files: page("${Cents()}"),
+		stash: Stash{}, panics: "tag=\"Cents()\" contains unexpected value"},
 }
 
 // TestFuncCalls checks the calls of the functions of the user, registered
@@ -246,8 +282,8 @@ func TestPanicErrorKept(t *testing.T) {
 }
 
 // TestFuncAllocs checks that a call of a function of the user, which returns
-// a string, allocates only the slice for the arguments of the execution (once
-// for all its calls, see [execution.args]), as a call of If does.
+// a string, allocates only the [topExecution] (once for all calls), as a call
+// of If does.
 func TestFuncAllocs(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
@@ -269,9 +305,9 @@ func TestFuncAllocs(t *testing.T) {
 		path string
 		want float64
 	}{
-		{"pick", 1},  // the slice for the arguments
-		{"upper", 3}, // the slice, and the string and the []byte of upper
-		{"hello", 2}, // the two strings of hello (no arguments: no slice)
+		{"pick", 1},  // the topExecution
+		{"upper", 3}, // the topExecution, and the string and the []byte of upper
+		{"hello", 3}, // the topExecution and the two strings of hello
 	} {
 		if got := allocs(c.path) - plain; got != c.want {
 			t.Errorf("%s allocates %v times more than a page without calls, want %v", c.path, got, c.want)

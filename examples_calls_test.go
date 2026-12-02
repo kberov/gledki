@@ -102,6 +102,36 @@ func Example_set() {
 	// <title>Books</title><h1>Books</h1>
 }
 
+// A number, true, false and nil can be arguments, and mean the same as in Go.
+// Numbers are also written, here count from the stash and 10 from the
+// template.
+func Example_literals() {
+	tpls := newExamples()
+	// examples/literals.htm:
+	// ${Set(`showCount`, true)}<p>${If(showCount, count)} of ${IfElse(full, 10, 5)}</p>
+	_, _ = tpls.Exec(os.Stdout, "examples/literals", gl.Stash{"count": 3, "full": true})
+	// Output:
+	// <p>3 of 10</p>
+}
+
+// exampleUser is a struct, as a program may have for its users.
+type exampleUser struct {
+	FirstName string
+	Enabled   bool
+}
+
+// With dot notation a tag writes a field of a struct in the stash, and a call
+// takes it as an argument.
+func Example_fields() {
+	tpls := newExamples()
+	// examples/fields.htm:
+	// <b>${user.FirstName}</b>${If(user.Enabled, ` ✓`)}
+	_, _ = tpls.Exec(os.Stdout, "examples/fields", gl.Stash{
+		"user": &exampleUser{FirstName: "Ana", Enabled: true}})
+	// Output:
+	// <b>Ana</b> ✓
+}
+
 // Selected is registered in init() of this file:
 //
 //	func init() {

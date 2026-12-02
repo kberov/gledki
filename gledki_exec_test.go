@@ -82,3 +82,46 @@ func BenchmarkExecParallel(b *testing.B) {
 		}
 	})
 }
+
+// execAllocsCase is one page of [TestExecAllocs] and how many times executing
+// it allocates.
+type execAllocsCase struct {
+	name string
+	page string
+	want float64
+}
+
+var execAllocsCases = []execAllocsCase{
+	{"only values", "${v}${v}", 0},
+	{"calls in the page only", "${If(u, v)}${If(u, v)}", 1},
+	{"parts without calls", "${Exec(`values`)}${Exec(`values`)}", 1},
+	{"parts with calls", "${Exec(`calls`)}${Exec(`calls`)}", 3},
+	{"a part in a part", "${Exec(`nested`)}", 2},
+}
+
+// TestExecAllocs checks that a template without calls allocates nothing, also
+// as a part executed with Exec; that the first call of the page allocates once
+// for the whole execution (see [topExecution]); and that each part with calls
+// allocates once for its own [execution].
+func TestExecAllocs(t *testing.T) {
+	stash := Stash{"u": true, "v": "value"}
+	for _, c := range execAllocsCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{
+				"page.htm":   c.page,
+				"values.htm": "<li>${v}</li>",
+				"calls.htm":  "<li>${If(u, v)}${If(u, v)}</li>",
+				"nested.htm": "<ul>${Exec(`values`)}</ul>",
+			})
+			tpls := newIn(t, root, tagsPair)
+			if _, err := tpls.Exec(io.Discard, "page", stash); err != nil {
+				t.Fatal(err)
+			}
+			got := testing.AllocsPerRun(100, func() { _, _ = tpls.Exec(io.Discard, "page", stash) })
+			if got != c.want {
+				t.Errorf("%s allocates %v times, want %v", c.page, got, c.want)
+			}
+		})
+	}
+}

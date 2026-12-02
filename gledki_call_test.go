@@ -11,8 +11,8 @@ import (
 	"github.com/labstack/gommon/log"
 )
 
-// describe prints the call `c` for the tests: If(key:a, lit:x), nested calls
-// in the same way; "" for nil.
+// describe prints the call `c` for the tests: If(key:a, lit:x, field:a.X),
+// nested calls in the same way; "" for nil.
 func describe(c *call) string {
 	if c == nil {
 		return ""
@@ -26,6 +26,8 @@ func describe(c *call) string {
 			parts[i] = "lit:" + a.text
 		case argCall:
 			parts[i] = describe(a.call)
+		case argField:
+			parts[i] = "field:" + a.text
 		}
 	}
 	return c.name + "(" + strings.Join(parts, ", ") + ")"
@@ -45,8 +47,8 @@ var parseCallCases = []parseCallCase{
 	{"title", "", ""},
 	{"a b", "", ""},
 	{"inv.Total", "", ""},
-	{"If(a, `x`)", "If(key:a, lit:x)", ""},
-	{"IfElse(a, \"x\", Exec(`p`))", "IfElse(key:a, lit:x, Exec(lit:p))", ""},
+	{"If(a, `x`)", "If(key:a, lit:`x`)", ""},
+	{"IfElse(a, \"x\", Exec(`p`))", "IfElse(key:a, lit:\"x\", Exec(lit:`p`))", ""},
 	{"Exec(form)", "Exec(key:form)", ""},
 	{"Iff(a, b)", "", "unknown"},
 	{"lang(en)", "", "unknown"},
@@ -55,8 +57,22 @@ var parseCallCases = []parseCallCase{
 	{"If(!a, b)", "", "!a is not allowed in a call; write Unless(a, …) instead of If(!a, …)"},
 	{"IfElse(!a, b, c)", "", "!a is not allowed in a call; write Unless(a, …) instead of If(!a, …)"},
 	{"If(-a, b)", "", "-a is not allowed in a call; only stash keys"},
-	{"If(a, 1)", "", "only string literals are allowed, got 1"},
-	{"If(a, inv.Total)", "", "dot notation is not supported yet: inv.Total"},
+	{"If(a, 1)", "If(key:a, lit:1)", ""},
+	{"If(true, nil)", "If(lit:true, lit:nil)", ""},
+	{"Set(a, -1.5)", "Set(key:a, lit:-1.5)", ""},
+	{"If(True, b)", "If(key:True, key:b)", ""},
+	{"If(a, 'x')", "", "'x' is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are"},
+	{"If(a, +3)", "", "+3 is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are"},
+	{"If(a, --3)", "", "cannot parse"},
+	{"true", "", ""},
+	{"If(a, inv.Total)", "If(key:a, field:inv.Total)", ""},
+	{"If(a, inv .  Total)", "If(key:a, field:inv.Total)", ""},
+	{"If(a, x.y.z)", "", "only one level of dot notation is supported: x.y.z"},
+	{"If(a, nil.X)", "", "nil is a literal and has no fields: nil.X"},
+	{"If(a, true.X)", "", "true is a literal and has no fields: true.X"},
+	{"If(a, false.X)", "", "false is a literal and has no fields: false.X"},
+	{"If(a, (b).X)", "", "(b).X is not allowed in a call"},
+	{"If(!u.Enabled, b)", "", "write Unless(u.Enabled, …) instead of If(!u.Enabled, …)"},
 	{"IfElse(a, `", "", "cannot parse"},
 	{"(If(a, `x`))", "", "(If(a, `x`)): a call of a builtin must be the whole tag content"},
 	{"If(a, `x`).Y", "", "a call of a builtin must be the whole tag content"},
@@ -95,6 +111,19 @@ var compileCallErrorCases = []struct{ name, page, want string }{
 	{"operator", "${If(!a, b)}", "page.htm, line 1: !a is not allowed in a call"},
 	{"end tag in literal", "${IfElse(a, `}`, `x`)}", "page.htm, line 1: cannot parse"},
 	{"builtin inside", "\n${If(a, `x`).Y}", "page.htm, line 2: If(a, `x`).Y: a call of a builtin must be the whole tag content"},
+	{"literal of a wrong type", "${If(`signedIn`, name)}",
+		"page.htm, line 1: If(`signedIn`, name): argument 1: `signedIn` does not fit bool"},
+	{"bool to write", "\n${If(u, true)}",
+		"page.htm, line 2: If(u, true): argument 2: true cannot be written; write `true`"},
+	{"nested literal", "${If(u, If(nil, `x`))}",
+		"page.htm, line 1: If(nil, `x`): argument 1: nil does not fit bool"},
+	{"number as a path", "${Exec(3)}", "Exec(3): argument 1: 3 does not fit string"},
+	{"number as a key of Set", "${Set(3, u)}", "Set(3, u): argument 1: 3 does not fit string"},
+	{"number too large", "${If(u, 1e1000000000)}",
+		"If(u, 1e1000000000): argument 2: cannot read 1e1000000000"},
+	{"two levels", "\n${If(a.b.c, `x`)}",
+		"page.htm, line 2: only one level of dot notation is supported: a.b.c"},
+	{"string for bytes", "${Raw(`text`)}", "Raw(`text`): argument 1: `text` does not fit []uint8"},
 }
 
 // TestCompileCallErrors checks that a wrong call of a builtin is a compile
@@ -214,6 +243,12 @@ var callCases = []callCase{
 		stash: Stash{"u": true}, want: "[]"},
 	{name: "unless missing condition", files: page("${Unless(u, `x`)}"),
 		stash: Stash{}, panics: "template \"page\": Unless(u, `x`): argument 1 (u) is <nil>, not bool"},
+	{name: "number from the stash", files: page("${n} × ${f}"),
+		stash: Stash{"n": 42, "f": 19.99}, want: "42 × 19.99"},
+	{name: "number in If", files: page("${If(u, n)}"),
+		stash: Stash{"u": true, "n": 42}, want: "42"},
+	{name: "Go If with a number", files: page("${x}"),
+		stash: Stash{"x": If(true, 42)}, want: "42"},
 }
 
 // writeTag is a [TagFunc], which writes the tag it is called with.
@@ -384,8 +419,8 @@ func TestCallLiteralAllocs(t *testing.T) {
 }
 
 // TestChoiceAllocs checks that a call of If, IfElse or Unless allocates only
-// the slice for the arguments of the execution (see [execution.args]): it
-// chooses and writes, without a closure.
+// the [topExecution], once for all calls: it chooses and writes, without a
+// closure.
 func TestChoiceAllocs(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{

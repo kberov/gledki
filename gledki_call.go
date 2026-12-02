@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"strconv"
 	"strings"
 )
 
@@ -16,18 +15,21 @@ type argKind int
 
 const (
 	argKey     argKind = iota // a stash key: text is the key
-	argLiteral                // a string literal: text is its value
+	argLiteral                // a literal: text is as it is written
 	argCall                   // a nested call: call is set
+	argField                  // a dotted name: text is as in field, which is set
 )
 
 // argument is one argument of a [call], as it is written in the template.
 type argument struct {
 	kind argKind
 	text string
-	// value is the text of a literal, already put in an `any` when the
-	// template is compiled, so a call does not allocate for it every time.
+	// value is the value of a literal, already converted to the type of its
+	// parameter (see [literal.convert]) and put in an `any` when the template
+	// is compiled. So a call does not convert or allocate for it every time.
 	value any
 	call  *call
+	field *field
 }
 
 // call is a ready call of a [builtin], parsed from a tag content, for
@@ -39,46 +41,107 @@ type call struct {
 	args []argument
 }
 
-// builtin is a function, which can be called from a template.
+// builtin is a function, which can be called from a template. A call of it has
+// one argument for each of its params.
 type builtin struct {
-	arity int
-	run   func(e *execution, w io.Writer, c *call, args []any) (int, error)
+	params []param
+	run    func(e *execution, w io.Writer, c *call, args []any) (int, error)
 }
 
-// execution is the state of one [Gledki.Exec], passed to the builtins.
+// execution is what the calls in one executed template need: the [Gledki],
+// the stash and the part, which is common for all nested templates (top).
+// There is one for every executed template with calls – the one, which the
+// program executes, and each one executed with the builtin Exec. A template
+// with values only needs none, so it has none (see [Gledki.exec]).
+//
+// An execution is always in the heap, because the [TagFunc] of a nested call
+// keeps a pointer to it (see [call.tagFunc]) and may outlive the template, for
+// example in the stash, put there by Set. So every field here is paid for by
+// every nested template with calls. That is why only what may differ between
+// the templates of one [Gledki.Exec] is here, and what is common for them is
+// in [topExecution], where it is paid for once.
 type execution struct {
 	t     *Gledki
 	stash Stash
-	// top is the execution of the [Gledki.Exec] called by the program; it is
-	// the execution itself there and the same for all nested Exec calls.
-	top *execution
-	// depth is how many calls of the builtin Exec are running now; only the
-	// depth of top is used. It counts the calls, which really run, not where
-	// they were written, because a nested call can be kept with Set and run
-	// later, from inside another template.
-	depth int
-	// args is the slice, which the calls of the execution take the values of
-	// their arguments from; only the args of top are used. It works as a
-	// stack: a call appends its values, runs and cuts them off again, so a
-	// nested call, which runs meanwhile, takes the places after them. So the
-	// calls of one execution allocate for their arguments only when args
-	// grows.
-	args []any
+	top   *topExecution
 }
 
-// argsCap is the first capacity of [execution.args]: enough for a call with
+// topExecution is the execution of the template, which the program executes
+// with [Gledki.Exec], together with the state, which it shares with the
+// templates, executed from it with the builtin Exec. They all point to it with
+// [execution.top]; the top execution itself also does, so a call finds the
+// shared state in the same way wherever it runs, without asking whether it is
+// nested.
+//
+// Why a type of its own, when all this could be fields of [execution]:
+//
+//   - depth and args must be shared. The limit of the nested Exec calls must
+//     count all of them together, and all calls must use one slice for their
+//     arguments. So only one depth and one args are used in one Gledki.Exec.
+//   - As fields of execution they were in every nested execution too, but
+//     nobody used them there. On a 64-bit machine they made it 56 bytes
+//     instead of 24, and Go allocates 64 bytes for 56. A page with five parts
+//     paid for that five times.
+//   - With two types the compiler keeps the rule, which only a comment kept
+//     before ("only the depth of top is used"): an execution has no depth and
+//     no args, so a call cannot use the wrong ones by mistake.
+//
+// Why execution is embedded and first is an array, not a slice made later:
+// so the execution, the shared state and the places for the arguments are one
+// value, and one allocation is enough for all of them. With args made when
+// first needed, it would be a second allocation. On a 64-bit machine the value
+// is 184 bytes, and Go allocates 192 for it: as much as the 64 for the old
+// execution and the 128 for its args together. Only a page, all calls of which
+// have no arguments (${Today()}), pays for places it does not use.
+//
+// It is made by [newExecution] with the first call, which runs in the template
+// executed by the program. A nested template always finds it ready, because
+// only a call can execute a nested template.
+type topExecution struct {
+	execution
+	// depth is how many calls of the builtin Exec are running now. It counts
+	// the calls, which really run, not where they were written, because a
+	// nested call can be kept with Set and run later, from inside another
+	// template.
+	depth int
+	// args is the slice, which the calls take the values of their arguments
+	// from. It works as a stack: a call appends its values, runs and cuts them
+	// off again, so a nested call, which runs meanwhile, takes the places
+	// after them. It starts in first; only when more places are needed at the
+	// same time does append move it to a new, larger array.
+	args []any
+	// first are the first places of args.
+	first [argsCap]any
+}
+
+// argsCap is the first capacity of [topExecution.args]: enough for a call with
 // three arguments and two levels of nested calls, so it rarely grows.
 const argsCap = 8
+
+// newExecution returns a new execution of a template with `t` and `stash`.
+// `top` is the [topExecution], from which the template is executed with the
+// builtin Exec. It is nil for the template, which the program executes with
+// [Gledki.Exec]: then a new topExecution is made, and the execution in it is
+// returned.
+func newExecution(t *Gledki, stash Stash, top *topExecution) *execution {
+	if top != nil {
+		return &execution{t: t, stash: stash, top: top}
+	}
+	top = &topExecution{execution: execution{t: t, stash: stash}}
+	top.top = top
+	top.args = top.first[:0]
+	return &top.execution
+}
 
 // builtins are the functions, which can be called from a template, by name.
 var builtins map[string]*builtin
 
 func init() {
 	builtins = map[string]*builtin{
-		"If":     {arity: 2, run: runIf},
-		"IfElse": {arity: 3, run: runIfElse},
-		"Unless": {arity: 2, run: runUnless},
-		"Exec":   {arity: 1, run: runExec},
+		"If":     {params: []param{paramOf[bool](), writtenParam}, run: runIf},
+		"IfElse": {params: []param{paramOf[bool](), writtenParam, writtenParam}, run: runIfElse},
+		"Unless": {params: []param{paramOf[bool](), writtenParam}, run: runUnless},
+		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    StashFunc2(set).b,
 	}
 }
@@ -123,21 +186,19 @@ func set(s Stash, key string, v any) TagFunc {
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.
 // The arguments get their values first: a stash key the value from the stash
-// (nil, when the stash has no such key), a literal its text (ready in
-// [argument.value]), and a nested
-// call a [TagFunc], which runs the nested call only when it is written.
+// (nil, when the stash has no such key), a literal its value (ready in
+// [argument.value]), a dotted name the value of its field (see [field.value]),
+// and a nested call a [TagFunc], which runs the nested call only when it is
+// written.
 //
-// The values are put on [execution.args] of the top execution and are cut
-// off, when the call returns. When it panics, they stay there, but then the
-// execution does not go on: [runIn] panics again.
+// The values are put on [topExecution.args] and are cut off, when the call
+// returns. When it panics, they stay there, but then the execution does not go
+// on: [runIn] panics again.
 func (c *call) run(e *execution, w io.Writer) (int, error) {
 	if len(c.args) == 0 {
 		return c.fn.run(e, w, c, nil)
 	}
 	top := e.top
-	if top.args == nil {
-		top.args = make([]any, 0, argsCap)
-	}
 	start := len(top.args)
 	for _, a := range c.args {
 		var v any
@@ -148,6 +209,8 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 			v = a.value
 		case argCall:
 			v = a.call.tagFunc(e)
+		case argField:
+			v = a.field.value(e.stash)
 		}
 		top.args = append(top.args, v)
 	}
@@ -162,13 +225,16 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 	return n, err
 }
 
-// keyValue returns the value of `key` in `stash`. A [TagFunc] is wrapped, so
-// that it is called with its own key as the tag, as when it is the value of a
-// placeholder, and not with the text of the call it is passed to.
-func keyValue(stash Stash, key string) any {
-	v := stash[key]
+// keyValue returns the value of `key` in `stash` (see also [withTag]).
+func keyValue(stash Stash, key string) any { return withTag(stash[key], key) }
+
+// withTag returns the argument value `v`. A [TagFunc] is wrapped, so that it
+// is called with `tag` – its stash key or its dotted name – as when it is
+// the value of a placeholder, and not with the text of the call it is passed
+// to. Any other value is returned as it is.
+func withTag(v any, tag string) any {
 	if tf, ok := v.(TagFunc); ok {
-		return TagFunc(func(w io.Writer, _ string) (int, error) { return tf(w, key) })
+		return TagFunc(func(w io.Writer, _ string) (int, error) { return tf(w, tag) })
 	}
 	return v
 }
@@ -258,12 +324,12 @@ func parseCallExpr(content string, ce *ast.CallExpr) (*call, error) {
 	if ce.Ellipsis.IsValid() {
 		return nil, notAllowed(content, ce)
 	}
-	if len(ce.Args) != fn.arity {
-		return nil, fmt.Errorf("%s takes %d arguments, got %d", ident.Name, fn.arity, len(ce.Args))
+	if len(ce.Args) != len(fn.params) {
+		return nil, fmt.Errorf("%s takes %d arguments, got %d", ident.Name, len(fn.params), len(ce.Args))
 	}
 	c := &call{text: source(content, ce), name: ident.Name, fn: fn, args: make([]argument, len(ce.Args))}
 	for i, a := range ce.Args {
-		arg, err := parseArgument(content, a)
+		arg, err := parseArgument(content, a, c, i)
 		if err != nil {
 			return nil, err
 		}
@@ -272,33 +338,42 @@ func parseCallExpr(content string, ce *ast.CallExpr) (*call, error) {
 	return c, nil
 }
 
-// parseArgument makes an argument from the expression `expr` in `content`.
-func parseArgument(content string, expr ast.Expr) (argument, error) {
+// parseArgument makes the argument `i` (from 0) of the call `c` from the
+// expression `expr` in `content`. Literals come first, because true, false and
+// nil are names, as the stash keys are.
+func parseArgument(content string, expr ast.Expr, c *call, i int) (argument, error) {
+	if a, ok, err := literalArgument(content, expr, c, i); ok {
+		return a, err
+	}
 	switch e := expr.(type) {
 	case *ast.Ident:
 		return argument{kind: argKey, text: e.Name}, nil
-	case *ast.BasicLit:
-		return literalArgument(content, e)
 	case *ast.CallExpr:
 		return callArgument(content, e)
 	case *ast.SelectorExpr:
-		return argument{}, fmt.Errorf("dot notation is not supported yet: %s", source(content, e))
+		return fieldArgument(content, e)
 	default:
 		return argument{}, notAllowed(content, e)
 	}
 }
 
-// literalArgument makes an argument from a string literal; other literals
-// (numbers, characters) are not allowed.
-func literalArgument(content string, lit *ast.BasicLit) (argument, error) {
-	if lit.Kind != token.STRING {
-		return argument{}, fmt.Errorf("only string literals are allowed, got %s", source(content, lit))
+// literalArgument makes the argument `i` of the call `c` from a literal and
+// converts it for its parameter. `ok` is false, when `expr` is not a literal
+// (see [parseLiteral]). An error names the call and the argument. The error of
+// a nested call does not come from here, so it names only the nested call.
+func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument, ok bool, err error) {
+	lit, ok, err := parseLiteral(content, expr)
+	if !ok {
+		return argument{}, false, nil
 	}
-	text, err := strconv.Unquote(lit.Value)
+	var value any
+	if err == nil {
+		value, err = lit.convert(c.fn.params[i])
+	}
 	if err != nil {
-		return argument{}, fmt.Errorf("cannot unquote %s: %v", lit.Value, err)
+		return argument{}, true, fmt.Errorf("%s: argument %d: %w", c.text, i+1, err)
 	}
-	return argument{kind: argLiteral, text: text, value: text}, nil
+	return argument{kind: argLiteral, text: lit.text, value: value}, true, nil
 }
 
 // callArgument makes an argument from a nested call of a builtin.
@@ -310,15 +385,36 @@ func callArgument(content string, ce *ast.CallExpr) (argument, error) {
 	return argument{kind: argCall, call: c}, nil
 }
 
+// fieldArgument makes an argument from a dotted name (see [newField]). Two
+// mistakes have errors of their own: more than one dot (a.b.c), and true,
+// false or nil before the dot.
+func fieldArgument(content string, e *ast.SelectorExpr) (argument, error) {
+	if _, ok := e.X.(*ast.SelectorExpr); ok {
+		return argument{}, fmt.Errorf("only one level of dot notation is supported: %s", source(content, e))
+	}
+	if x, ok := e.X.(*ast.Ident); ok {
+		if _, isLiteral := nameValue(x.Name); isLiteral {
+			return argument{}, fmt.Errorf("%s is a literal and has no fields: %s", x.Name, source(content, e))
+		}
+	}
+	f := newField(e)
+	if f == nil {
+		return argument{}, notAllowed(content, e)
+	}
+	return argument{kind: argField, text: f.text, field: f}, nil
+}
+
 // notAllowed returns the error for an expression, which is not allowed in a
-// call. For a negation (!a) it tells what to write instead.
+// call: anything else than stash keys, dotted names (see [field]), literals
+// (see [parseLiteral]) and calls.
+// For a negation (!a) it tells what to write instead.
 func notAllowed(content string, n ast.Node) error {
 	if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.NOT {
 		x := source(content, u.X)
 		return fmt.Errorf("%s is not allowed in a call; write Unless(%s, …) instead of If(!%s, …), IfElse(%s, <b>, <a>) instead of IfElse(!%s, <a>, <b>)",
 			source(content, n), x, x, x, x)
 	}
-	return fmt.Errorf("%s is not allowed in a call; only stash keys, string literals and calls are",
+	return fmt.Errorf("%s is not allowed in a call; only stash keys, fields, strings, numbers, true, false, nil and calls are",
 		source(content, n))
 }
 

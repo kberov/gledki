@@ -1,6 +1,6 @@
 module github.com/kberov/gledki
 
-go 1.26.4
+go 1.27.4
 
 require (
 	github.com/labstack/gommon v0.4.2
