@@ -34,6 +34,7 @@ func registerTestFuncs() {
 	Func("Raw", StashFunc1(raw))
 	Func("SwapUser", StashFunc0(swapUser))
 	Func("Badge", StashFunc1(badge))
+	registerNestedFuncs()
 }
 
 // typeOf returns the type and the value of its argument.

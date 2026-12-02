@@ -376,13 +376,14 @@ func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument,
 	return argument{kind: argLiteral, text: lit.text, value: value}, true, nil
 }
 
-// callArgument makes an argument from a nested call of a builtin.
+// callArgument makes an argument from a nested call of a builtin. Its text is
+// the text of the nested call, so a message names it.
 func callArgument(content string, ce *ast.CallExpr) (argument, error) {
 	c, err := parseCallExpr(content, ce)
 	if err != nil {
 		return argument{}, err
 	}
-	return argument{kind: argCall, call: c}, nil
+	return argument{kind: argCall, text: c.text, call: c}, nil
 }
 
 // fieldArgument makes an argument from a dotted name (see [newField]). Two
