@@ -3,6 +3,7 @@ package gledki
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +160,28 @@ func TestNestedAllocs(t *testing.T) {
 		if got := allocs(c.now) - allocs(c.key); got != c.want {
 			t.Errorf("%s allocates %v times more than %s, want %v", c.now, got, c.key, c.want)
 		}
+	}
+}
+
+// TestNestedOldCompiledFile checks a compiled file, written by v0.7.13, with a
+// call, which was allowed then and is a compile error now: the call is parsed
+// again from the compiled text, so the template is compiled again from its
+// file, and the error names the file and the line. It does not panic at
+// execution.
+func TestNestedOldCompiledFile(t *testing.T) {
+	root := t.TempDir()
+	const text = "<p>\n${If(Hello(), `x`)}</p>"
+	writeFiles(t, root, page(text))
+	tpls := newIn(t, root, tagsPair)
+	compiledFile := tpls.toFullPath("page") + CompiledSuffix
+	if err := os.WriteFile(compiledFile, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	var err error
+	msg := panicMessage(func() { _, err = tpls.Exec(&out, "page", Stash{"name": "Ana"}) })
+	const want = "page.htm, line 2: If(Hello(), `x`): argument 1: Hello() returns string, not bool"
+	if msg != "" || err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("the error must contain %q, got %v (panic %q)", want, err, msg)
 	}
 }

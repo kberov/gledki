@@ -124,7 +124,9 @@ ${If(user.Enabled, user.FirstName)}
   `showForm` is true. `Set` keeps a call, as a closure: every `${x}` after
   `${Set(`x`, Hello())}` calls `Hello` again. A result, which does not fit
   the parameter, is a compile error: `If(Hello(), …)` with `Hello` returning a
-  string, and `Exec`, `If` or `Set` anywhere else than in these two places.
+  string, and `Exec`, `If` or `Set` anywhere else than in these two places. A
+  result of type `any` is checked only at execution, and a value, which does
+  not fit, panics, as a value from the stash does.
   Calls can be nested as deep as in Go, only to be as in Go: programming in
   the templates is your business.
 
