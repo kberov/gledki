@@ -1,0 +1,72 @@
+package gledki
+
+import (
+	"fmt"
+	"reflect"
+)
+
+// tagFuncType is the type [TagFunc]. A parameter of this type, as one of type
+// any, gets a nested call deferred (see [nestedKind]).
+var tagFuncType = reflect.TypeFor[TagFunc]()
+
+// nestedKind decides, when the template is compiled, how the call `inner` is
+// passed as the argument `i` (from 0) of the call `outer`. `T` is the type of
+// the parameter, `R` the type of the result of `inner`:
+//
+//  1. `T` is any or TagFunc: argCall, deferred. The outer call gets a
+//     [TagFunc], which runs `inner` only when it is written. So a part of If,
+//     which is not chosen, is not run, and Set keeps the call.
+//  2. `inner` has no value (If, IfElse, Unless, Exec, Set): an error.
+//  3. `R` is any: argNow; [arg] checks the type of the result at execution.
+//  4. `R` is assignable to `T`, as in Go: argNow. The returned type is `T`,
+//     when the result must be converted to it (see [argument.to]).
+//  5. Otherwise: an error.
+func nestedKind(outer *call, i int, inner *call) (argKind, reflect.Type, error) {
+	t, r := outer.fn.params[i].typ, inner.fn.result
+	switch {
+	case t == anyType || t == tagFuncType:
+		return argCall, nil, nil
+	case r == nil:
+		return 0, nil, fmt.Errorf("%s: argument %d: %s has no value, so it cannot be a %s", outer.text, i+1, inner.text, t)
+	case r == anyType:
+		return argNow, nil, nil
+	case r.AssignableTo(t):
+		return argNow, conversionTo(r, t), nil
+	}
+	return 0, nil, fmt.Errorf("%s: argument %d: %s returns %s, not %s", outer.text, i+1, inner.text, r, t)
+}
+
+// anyType is the type any.
+var anyType = reflect.TypeFor[any]()
+
+// conversionTo returns `t`, when a value of type `r`, which is assignable to
+// `t`, must be converted to be a `t` in an any: [arg] asserts the exact type.
+// For an interface `t` the assertion works without a conversion.
+func conversionTo(r, t reflect.Type) reflect.Type {
+	if r == t || t.Kind() == reflect.Interface {
+		return nil
+	}
+	return t
+}
+
+// nowValue runs the nested call of the argument `a` in the execution `e` and
+// returns its result, converted to [argument.to], when it is set.
+func (a *argument) nowValue(e *execution) any {
+	v := a.call.value(e)
+	if a.to != nil {
+		return reflect.ValueOf(v).Convert(a.to).Interface()
+	}
+	return v
+}
+
+// value runs the call `c` in the execution `e` and returns its result (see
+// [builtin.value]). The arguments get their values as for [call.run].
+func (c *call) value(e *execution) any {
+	if len(c.args) == 0 {
+		return c.fn.value(e, c, nil)
+	}
+	args := c.pushArgs(e)
+	v := c.fn.value(e, c, args)
+	e.top.popArgs(len(args))
+	return v
+}

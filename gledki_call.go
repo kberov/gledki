@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"reflect"
 	"strings"
 )
 
@@ -18,6 +19,7 @@ const (
 	argLiteral                // a literal: text is as it is written
 	argCall                   // a nested call: call is set
 	argField                  // a dotted name: text is as in field, which is set
+	argNow                    // a nested call, which runs at once: call is set
 )
 
 // argument is one argument of a [call], as it is written in the template.
@@ -30,6 +32,10 @@ type argument struct {
 	value any
 	call  *call
 	field *field
+	// to is the type of the parameter, when the result of a call of kind
+	// argNow must be converted to it: the result is assignable to it, but is
+	// not of the same type, so [arg] would not accept it (see [nestedKind]).
+	to reflect.Type
 }
 
 // call is a ready call of a [builtin], parsed from a tag content, for
@@ -43,9 +49,19 @@ type call struct {
 
 // builtin is a function, which can be called from a template. A call of it has
 // one argument for each of its params.
+//
+// Why result and value: a nested call is passed to a parameter of the outer
+// call. When the parameter has the type of the result, the nested call runs at
+// once, and value gives its result. Otherwise the outer call gets a [TagFunc],
+// which runs the nested call with run, when it is written (see [nestedKind]).
 type builtin struct {
 	params []param
 	run    func(e *execution, w io.Writer, c *call, args []any) (int, error)
+	// result is the type of the result. It is nil for If, IfElse, Unless,
+	// Exec and Set: they write and have no value.
+	result reflect.Type
+	// value returns the result as an any. It is nil, when result is nil.
+	value func(e *execution, c *call, args []any) any
 }
 
 // execution is what the calls in one executed template need: the [Gledki],
@@ -142,8 +158,16 @@ func init() {
 		"IfElse": {params: []param{paramOf[bool](), writtenParam, writtenParam}, run: runIfElse},
 		"Unless": {params: []param{paramOf[bool](), writtenParam}, run: runUnless},
 		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
-		"Set":    StashFunc2(set).b,
+		"Set":    setBuiltin(),
 	}
+}
+
+// setBuiltin returns the builtin Set. It is made by [StashFunc2], but has no
+// value: it writes to the stash, and its TagFunc writes nothing.
+func setBuiltin() *builtin {
+	b := StashFunc2(set).b
+	b.result, b.value = nil, nil
+	return b
 }
 
 // runIf is the builtin If: it works like [If], but writes the chosen argument
@@ -185,11 +209,14 @@ func set(s Stash, key string, v any) TagFunc {
 }
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.
-// The arguments get their values first: a stash key the value from the stash
-// (nil, when the stash has no such key), a literal its value (ready in
-// [argument.value]), a dotted name the value of its field (see [field.value]),
-// and a nested call a [TagFunc], which runs the nested call only when it is
-// written.
+// The arguments get their values first (see [argument.valueIn]):
+//   - a stash key: the value from the stash (nil, when the stash has no such
+//     key);
+//   - a literal: its value, ready in [argument.value];
+//   - a dotted name: the value of its field (see [field.value]);
+//   - a nested call of kind argNow: its result (see [call.value]);
+//   - any other nested call: a [TagFunc], which runs it only when it is
+//     written.
 //
 // The values are put on [topExecution.args] and are cut off, when the call
 // returns. When it panics, they stay there, but then the execution does not go
@@ -198,31 +225,48 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 	if len(c.args) == 0 {
 		return c.fn.run(e, w, c, nil)
 	}
+	args := c.pushArgs(e)
+	n, err := c.fn.run(e, w, c, args)
+	e.top.popArgs(len(args))
+	return n, err
+}
+
+// pushArgs puts the values of the arguments of the call `c` on
+// [topExecution.args] and returns them. The capacity is cut, so the function
+// cannot append over the places of the nested calls. [topExecution.popArgs]
+// cuts them off again.
+func (c *call) pushArgs(e *execution) []any {
 	top := e.top
 	start := len(top.args)
-	for _, a := range c.args {
-		var v any
-		switch a.kind {
-		case argKey:
-			v = keyValue(e.stash, a.text)
-		case argLiteral:
-			v = a.value
-		case argCall:
-			v = a.call.tagFunc(e)
-		case argField:
-			v = a.field.value(e.stash)
-		}
-		top.args = append(top.args, v)
+	for i := range c.args {
+		top.args = append(top.args, c.args[i].valueIn(e))
 	}
 	end := len(top.args)
-	// The capacity is cut, so the function cannot append over the places of
-	// the nested calls.
-	n, err := c.fn.run(e, w, c, top.args[start:end:end])
-	// Nested calls have cut their values off already, so top.args has the
-	// length end again (maybe in a new, larger array).
-	clear(top.args[start:end])
+	return top.args[start:end:end]
+}
+
+// popArgs cuts off the last `n` values of args. Nested calls have cut their
+// values off already, so args has the length, which it had after their push
+// (maybe in a new, larger array).
+func (top *topExecution) popArgs(n int) {
+	start := len(top.args) - n
+	clear(top.args[start:])
 	top.args = top.args[:start]
-	return n, err
+}
+
+// valueIn returns the value of the argument `a` in the execution `e`.
+func (a *argument) valueIn(e *execution) any {
+	switch a.kind {
+	case argKey:
+		return keyValue(e.stash, a.text)
+	case argLiteral:
+		return a.value
+	case argCall:
+		return a.call.tagFunc(e)
+	case argField:
+		return a.field.value(e.stash)
+	}
+	return a.nowValue(e) // argNow
 }
 
 // keyValue returns the value of `key` in `stash` (see also [withTag]).
@@ -349,7 +393,7 @@ func parseArgument(content string, expr ast.Expr, c *call, i int) (argument, err
 	case *ast.Ident:
 		return argument{kind: argKey, text: e.Name}, nil
 	case *ast.CallExpr:
-		return callArgument(content, e)
+		return callArgument(content, e, c, i)
 	case *ast.SelectorExpr:
 		return fieldArgument(content, e)
 	default:
@@ -376,14 +420,19 @@ func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument,
 	return argument{kind: argLiteral, text: lit.text, value: value}, true, nil
 }
 
-// callArgument makes an argument from a nested call of a builtin. Its text is
-// the text of the nested call, so a message names it.
-func callArgument(content string, ce *ast.CallExpr) (argument, error) {
+// callArgument makes the argument `i` of the call `outer` from a nested call
+// of a builtin. Its kind is decided by [nestedKind]. Its text is the text of
+// the nested call, so a message names it.
+func callArgument(content string, ce *ast.CallExpr, outer *call, i int) (argument, error) {
 	c, err := parseCallExpr(content, ce)
 	if err != nil {
 		return argument{}, err
 	}
-	return argument{kind: argCall, text: c.text, call: c}, nil
+	kind, to, err := nestedKind(outer, i, c)
+	if err != nil {
+		return argument{}, err
+	}
+	return argument{kind: kind, text: c.text, call: c, to: to}, nil
 }
 
 // fieldArgument makes an argument from a dotted name (see [newField]). Two

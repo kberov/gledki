@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"reflect"
 	"sync/atomic"
 )
 
@@ -56,6 +57,8 @@ func Func(name string, fn Function) {
 func StashFunc0[R any](f func(Stash) R) Function {
 	return Function{&builtin{run: func(e *execution, w io.Writer, c *call, _ []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash))
+	}, result: reflect.TypeFor[R](), value: func(e *execution, _ *call, _ []any) any {
+		return f(e.stash)
 	}}}
 }
 
@@ -68,6 +71,8 @@ func StashFunc0[R any](f func(Stash) R) Function {
 func StashFunc1[A, R any](f func(Stash, A) R) Function {
 	return Function{&builtin{params: []param{paramOf[A]()}, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash, arg[A](c, args, 0)))
+	}, result: reflect.TypeFor[R](), value: func(e *execution, c *call, args []any) any {
+		return f(e.stash, arg[A](c, args, 0))
 	}}}
 }
 
@@ -77,6 +82,8 @@ func StashFunc1[A, R any](f func(Stash, A) R) Function {
 func StashFunc2[A, B, R any](f func(Stash, A, B) R) Function {
 	return Function{&builtin{params: []param{paramOf[A](), paramOf[B]()}, run: func(e *execution, w io.Writer, c *call, args []any) (int, error) {
 		return writeResult(w, c.text, f(e.stash, arg[A](c, args, 0), arg[B](c, args, 1)))
+	}, result: reflect.TypeFor[R](), value: func(e *execution, c *call, args []any) any {
+		return f(e.stash, arg[A](c, args, 0), arg[B](c, args, 1))
 	}}}
 }
 
