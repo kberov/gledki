@@ -1,6 +1,7 @@
 # Gledki (Гледки)
 Package gledki provides a templates and data manager, and a preprocessor for
-[fasttemplate](https://github.com/valyala/fasttemplate)
+[fasttemplate](https://github.com/valyala/fasttemplate). Gledki writes with
+ its own fasttemplate.TagFunc-s into a bytebufferpool.ByteBuffer.
 
 Because fasttemplate is minimalisitic, the need for this wrapper arose. Two
 template directives were implemented – `wrapper` and `include`. They make
@@ -122,7 +123,7 @@ A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float;
 for another format, for example of money, put a string in the stash. A string
 is also cheaper for a number, which is written many times. A bool and named
 types (`type Cents int64`) panic, and so does any number in `FtExec` and its
-siblings.
+siblings. They are deprecated: use `Exec`.
 
 The calls are parsed once, when the template is compiled; a wrong call is a
 compile error with the file and the line. A template sees only the stash, the
@@ -180,7 +181,8 @@ stash := gl.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
   templates are read, but the programmer is responsible for what is put in the
   stash and for who may write templates. When a struct has secret fields, put
   another one, with only the allowed fields, in the stash.
-- A struct must not be changed, while a template, which reads it, is executed.
+- A struct must not be changed by another goroutine, while a template, which
+  reads it, is executed.
 - After an update from a version without dot notation, delete the compiled
   files (`*.htmc`).
 
@@ -193,8 +195,7 @@ package documentation.
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
 Gledki and text/template (i5-6300U, Go 1.27.4). fasttemplate itself, without
 Gledki, executes only the pages with values and TagFuncs, because it has no
-numbers, fields, calls, Exec or include. In fact most of the added functionality
-in Gledki revolves around fasttemplate.TagFunc and bytebufferpool.ByteBuffer:
+numbers, fields, calls, Exec or include:
 
 | page                         | Gledki           | fasttemplate       | text/template      |
 |------------------------------|------------------|--------------------|--------------------|

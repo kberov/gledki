@@ -179,8 +179,8 @@ the file .X.
 The value is taken in this order, when the tag is written or when the call
 runs:
 
-  - When the stash has a key with the whole name ("user.FirstName"), it is the
-    the key itself, also when it is nil.
+  - When the stash has a key with the whole name ("user.FirstName"), its value
+    is written, also when it is nil.
   - Otherwise it is resolved as the field of the struct under the key `user`.
     The struct can be a value or a pointer, but not a pointer to a pointer.
     Because it is read only then, a value, which a call before it has put under
@@ -235,11 +235,12 @@ a data race, as anywhere in Go. Each execution still needs its own stash.
 The place of a field is looked for by name once and is remembered for the last
 type under the key. When structs of different types take turns under one key,
 it is looked for each time, which is slower. The same is true, when
-[CacheTemplates] is false. A tag associated with a string and a []byte is
-written to the output buffer without an allocation, and for a number only its
-text may be allocated. As an argument, a string field from a pointer to a
-struct usually costs one allocation each time the call runs, and a bool costs
-none. For a value, which is used many times, a key of its own is cheaper:
+[CacheTemplates] is false. A field of type string or []byte is written to the
+output buffer without an allocation (a string only when the writer has a
+WriteString method). For a number only its text may be allocated. As an
+argument, a string field from a pointer to a struct usually costs one
+allocation each time the call runs, and a bool costs none. For a value, which
+is used many times, a key of its own is cheaper:
 
 	stash["firstName"] = user.FirstName
 
@@ -740,6 +741,11 @@ func (t *Gledki) Execute(w io.Writer, path string) (int64, error) {
 // clear [Gledki.Stash]: it works only with the passed `tmpl` and `data`. So it
 // is safe to use from many goroutines at the same time, each with its own
 // `data`.
+//
+// Deprecated: FtExec and its siblings execute the text with fasttemplate, so
+// they know nothing about calls, dot notation and numbers. When a value cannot
+// be written, their panic shows the whole value, also the secret fields of a
+// struct. They will be removed in a later version. Use [Gledki.Exec].
 func (t *Gledki) FtExec(tmpl string, w io.Writer, data Stash) (int64, error) {
 	return ftExec(tmpl, t.Tags[0], t.Tags[1], w, data)
 }
@@ -747,6 +753,8 @@ func (t *Gledki) FtExec(tmpl string, w io.Writer, data Stash) (int64, error) {
 // FtExecStd is a wrapper around [fasttemplate.ExecuteStd]. Useful for preparing
 // partial templates which will be later included in the main template, because
 // it keeps unknown placeholders untouched.
+//
+// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
 func (t *Gledki) FtExecStd(tmpl string, w io.Writer, data Stash) (int64, error) {
 	return fasttemplate.ExecuteStd(tmpl, t.Tags[0], t.Tags[1], w, data)
 }
@@ -754,6 +762,8 @@ func (t *Gledki) FtExecStd(tmpl string, w io.Writer, data Stash) (int64, error) 
 // FtExecString is a wrapper of [fasttemplate.ExecuteString]. Useful for
 // preparing partial templates which will be later included in the main
 // template. It does not keep unknown tags.
+//
+// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
 func (t *Gledki) FtExecString(template string, data Stash) string {
 	return fasttemplate.ExecuteString(template, t.Tags[0], t.Tags[1], data)
 }
@@ -761,7 +771,9 @@ func (t *Gledki) FtExecString(template string, data Stash) string {
 // FtExecStringStd is a wrapper for [fasttemplate.ExecuteStringStd]. Useful for
 // preparing partial templates which will be later included in the main
 // template, because it keeps unknown placeholders untouched. It can be used
-// as a drop-in replacement for strings.Replacer
+// as a drop-in replacement for strings.Replacer.
+//
+// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
 func (t *Gledki) FtExecStringStd(template string, data Stash) string {
 	return fasttemplate.ExecuteStringStd(template, t.Tags[0], t.Tags[1], data)
 }
