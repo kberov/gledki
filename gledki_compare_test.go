@@ -25,7 +25,7 @@ type compareCase struct {
 
 // compareStash is the data of every page of [compareCases].
 var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345, "f": compareTagFunc,
-	"user": &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana"}}
+	"user": &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana", Enabled: true}}
 
 // compareTagFunc is the TagFunc of the page TagFuncs: it writes the same text
 // as the value under v. The text is made once, so the TagFunc itself does not
@@ -36,8 +36,12 @@ var compareTagFunc TagFunc = func(w io.Writer, _ string) (int, error) {
 
 var compareTagText = []byte("value")
 
-// compareUser is the struct, whose fields the page Fields writes.
-type compareUser struct{ FirstName, LastName, Email, LoginName string }
+// compareUser is the struct, whose fields the page Fields writes and the page
+// FieldIfElse passes to IfElse.
+type compareUser struct {
+	FirstName, LastName, Email, LoginName string
+	Enabled                               bool
+}
 
 // compareFuncs are the functions of text/template; pick is the same
 // function, which the tests register for Gledki as Pick, and f writes what
@@ -64,6 +68,9 @@ var compareCases = []compareCase{
 	{name: "IfElse",
 		gledki: page(strings.Repeat("<p>${IfElse(u, `a`, `b`)}</p>", 20)),
 		std:    strings.Repeat("<p>{{if .u}}a{{else}}b{{end}}</p>", 20)},
+	{name: "FieldIfElse",
+		gledki: page(strings.Repeat("<p>${IfElse(user.Enabled, `a`, `b`)}</p>", 20)),
+		std:    strings.Repeat("<p>{{if .user.Enabled}}a{{else}}b{{end}}</p>", 20)},
 	{name: "Func",
 		gledki: page(strings.Repeat("<option ${Pick(`t`, `1`)}>", 20)),
 		std:    strings.Repeat(`<option {{pick . "t" "1"}}>`, 20)},
@@ -155,10 +162,10 @@ func TestCompareSameOutput(t *testing.T) {
 }
 
 // BenchmarkCompare compares Gledki with text/template on the same pages: 20
-// values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20 choices, 20 calls
-// of a function and 5 parts (Gledki with Exec, with Exec of parts with a
-// choice, and with include). fasttemplate itself, without Gledki, executes
-// only the pages with values and TagFuncs.
+// values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20 choices, 20
+// choices by a field of a struct, 20 calls of a function and 5 parts (Gledki
+// with Exec, with Exec of parts with a choice, and with include). fasttemplate
+// itself, without Gledki, executes only the pages with values and TagFuncs.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt
 //	benchstat -col /engine compare.txt

@@ -104,7 +104,8 @@ ${If(user.Enabled, user.FirstName)}
 ```
 
 - `If`, `IfElse` and `Unless` write one of their arguments; the condition must
-  be a bool in the stash or a bool field, or `true` or `false`. A template
+  be a bool in the stash or a bool field, `true` or `false`, or a call of a
+  registered function, which returns a bool (`If(IsAdmin(), …)`). A template
   cannot negate a condition, so use `Unless(a, …)` instead of `If(!a, …)`.
 - `Exec` executes another template file with the same stash.
 - `Set` writes a value in the stash; the tags after it and the templates
@@ -115,8 +116,19 @@ ${If(user.Enabled, user.FirstName)}
   never stash keys as arguments. It gets the type of its parameter when the
   template is compiled, so nothing is converted at execution; one, which does
   not fit, is a compile error. Values from the stash and fields are not
-  converted. A nested call runs only when it is written, so the file
-  `partials/form.htmc` above is executed only when `showForm` is true.
+  converted.
+- A nested call is evaluated as in Go: it runs first, and its result is
+  passed (`If(IsAdmin(), …)` with a function returning a bool). The parts of
+  `If`, `IfElse` and `Unless` run only when they are chosen, as the branches
+  of `if`, so the file `partials/form.htmc` above is executed only when
+  `showForm` is true. `Set` keeps a call, as a closure: every `${x}` after
+  `${Set(`x`, Hello())}` calls `Hello` again. A result, which does not fit
+  the parameter, is a compile error: `If(Hello(), …)` with `Hello` returning a
+  string, and `Exec`, `If` or `Set` anywhere else than in these two places. A
+  result of type `any` is checked only at execution, and a value, which does
+  not fit, panics, as a value from the stash does.
+  Calls can be nested as deep as in Go, only to be as in Go: programming in
+  the templates is your business.
 
 A value to write is a string, a `[]byte`, a `TagFunc`, an integer or a float;
 `nil` writes nothing. Floats are written in the shortest form (2.50 as 2.5), so
@@ -150,8 +162,28 @@ func selected(s gl.Stash, key, want string) string {
 <option ${Selected(`currency`, `BGN`)}>BGN</option>
 ```
 
-The function gets the stash of the execution first and may also write to it,
-so a stash must not be shared by executions, which run at the same time.
+A function, which returns a bool, can be a condition. So a complex condition
+is written in Go, and the template only names the answer:
+
+```go
+func init() {
+	gl.Func("IsAdmin", gl.StashFunc0(isAdmin))
+}
+
+func isAdmin(s gl.Stash) bool {
+	u, ok := s["user"].(*User)
+	return ok && u.Enabled && u.Role == "admin"
+}
+```
+
+```html
+${If(IsAdmin(), Exec(`partials/admin`))}
+```
+
+The function gets the stash of the execution first. As a rule it only reads it
+and returns a result; `Set` is the builtin, which writes to the stash. Nothing
+checks this, so a stash must not be shared by executions, which run at the
+same time.
 
 ## Dot notation
 
@@ -193,21 +225,22 @@ package documentation.
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki and text/template (i5-6300U, Go 1.27.4). fasttemplate itself, without
-Gledki, executes only the pages with values and TagFuncs, because it has no
-numbers, fields, calls, Exec or include:
+Gledki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13 (trixie)).
+fasttemplate itself, without Gledki, executes only the pages with values and
+TagFuncs, because it has no numbers, fields, calls, Exec or include:
 
-| page                         | Gledki           | fasttemplate       | text/template      |
-|------------------------------|------------------|--------------------|--------------------|
-| 20 values                    | 0.77µs, 0 allocs | 1.2µs, 20 allocs   | 6.3µs, 42 allocs   |
-| 20 TagFuncs                  | 0.77µs, 0 allocs | 0.68µs, 0 allocs   | 10.9µs, 42 allocs  |
-| 20 numbers                   | 1.7µs, 20 allocs | –                  | 6.9µs, 42 allocs   |
-| 20 fields of a struct        | 2.5µs, 0 allocs  | –                  | 11.7µs, 62 allocs  |
-| 20 choices (`IfElse`)        | 2.5µs, 1 alloc   | –                  | 4.7µs, 42 allocs   |
-| 20 calls of a function       | 3.9µs, 1 alloc   | –                  | 20.9µs, 102 allocs |
-| 5 parts with `Exec`          | 1.3µs, 1 alloc   | –                  | 2.9µs, 22 allocs   |
-| 5 parts with `Exec` and `If` | 2.0µs, 6 allocs  | –                  | 4.0µs, 32 allocs   |
-| 5 parts with `include`       | 0.27µs, 0 allocs | –                  | 2.9µs, 22 allocs   |
+| page                                   | Gledki           | fasttemplate     | text/template      |
+|----------------------------------------|------------------|------------------|--------------------|
+| 20 values                              | 0.66µs, 0 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
+| 20 TagFuncs                            | 0.63µs, 0 allocs | 0.64µs, 0 allocs | 10.1µs, 42 allocs  |
+| 20 numbers                             | 1.5µs, 20 allocs | –                | 6.3µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 2.3µs, 0 allocs  | –                | 10.8µs, 62 allocs  |
+| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | –                | 4.4µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | –                | 7.3µs, 42 allocs   |
+| 20 calls of a function                 | 3.6µs, 1 alloc   | –                | 19.8µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.88µs, 1 alloc  | –                | 2.6µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | –                | 3.8µs, 32 allocs   |
+| 5 parts with `include`                 | 0.19µs, 0 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt

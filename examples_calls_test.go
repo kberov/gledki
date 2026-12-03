@@ -7,10 +7,20 @@ import (
 	gl "github.com/kberov/gledki"
 )
 
-// init registers the function Selected for the templates, as a program
-// does: in init(), before any template is compiled. See [ExampleFunc].
+// init registers the functions Selected and IsAdmin for the templates, as a
+// program does: in init(), before any template is compiled. See [ExampleFunc]
+// and [Example_condition].
 func init() {
 	gl.Func("Selected", gl.StashFunc2(selected))
+	gl.Func("IsAdmin", gl.StashFunc0(isAdmin))
+}
+
+// isAdmin tells whether the user is an administrator. Here it only reads the
+// bool under "admin"; a program may check much more, without changing the
+// template.
+func isAdmin(s gl.Stash) bool {
+	admin, _ := s["admin"].(bool)
+	return admin
 }
 
 // selected returns "selected", when the value of `key` in the stash is
@@ -130,6 +140,19 @@ func Example_fields() {
 		"user": &exampleUser{FirstName: "Ana", Enabled: true}})
 	// Output:
 	// <b>Ana</b> ✓
+}
+
+// IsAdmin is registered in init() of this file. The function, which returns
+// a bool, is the condition, so the logic stays in Go:
+//
+//	gl.Func("IsAdmin", gl.StashFunc0(isAdmin))
+func Example_condition() {
+	tpls := newExamples()
+	// examples/condition.htm:
+	// ${If(IsAdmin(), `<a href="/admin">Admin</a>`)}
+	_, _ = tpls.Exec(os.Stdout, "examples/condition", gl.Stash{"admin": true})
+	// Output:
+	// <a href="/admin">Admin</a>
 }
 
 // Selected is registered in init() of this file:

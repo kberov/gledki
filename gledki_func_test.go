@@ -34,6 +34,7 @@ func registerTestFuncs() {
 	Func("Raw", StashFunc1(raw))
 	Func("SwapUser", StashFunc0(swapUser))
 	Func("Badge", StashFunc1(badge))
+	registerNestedFuncs()
 }
 
 // typeOf returns the type and the value of its argument.
@@ -217,13 +218,16 @@ func TestSetNilStash(t *testing.T) {
 }
 
 // BenchmarkCallKinds compares a call of a builtin (IfElse) with a call of a
-// function of the user (Pick).
+// function of the user (Pick) and with nested calls, which run at once: a
+// condition (IsRoot) and a string argument (Hello).
 func BenchmarkCallKinds(b *testing.B) {
 	kinds := []struct{ name, tag string }{
 		{"IfElse", "${IfElse(u, `a`, `b`)}"},
 		{"Pick", "${Pick(`t`, `1`)}"},
+		{"IfIsRoot", "${If(IsRoot(), `a`)}"},
+		{"UpperHello", "${Upper(Hello())}"},
 	}
-	stash := Stash{"u": true, "t": "1"}
+	stash := Stash{"u": true, "t": "1", "admin": true, "name": "Ana"}
 	for _, k := range kinds {
 		b.Run(k.name, func(b *testing.B) {
 			root := b.TempDir()

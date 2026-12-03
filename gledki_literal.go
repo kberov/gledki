@@ -27,6 +27,10 @@ type param struct {
 	typ reflect.Type
 	// written is true, when the builtin writes the argument as it is.
 	written bool
+	// kept is true, when the builtin keeps the argument: the value of Set. A
+	// call passed to it is kept, not run, as a closure in Go (see
+	// [nestedKind]).
+	kept bool
 }
 
 // paramOf returns a parameter of type `T`, which is not written.
