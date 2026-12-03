@@ -20,6 +20,12 @@ The possibilities of this simple but powerful technique inspired me to write
 this wrapper.
 Ah, and „gledki(гледки)“ means "views" in Bulgarian.
 
+[Gledki.Exec] takes the stash of the execution as an argument and does not use
+the shared [Gledki.Stash], so one Gledki can be used by many goroutines at the
+same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
+[Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
+argument, like Exec, and Gledki.Stash, MergeStash and Exec are removed.
+
 See the tests and sample templates for usage examples.
 
 # Terms
@@ -39,7 +45,9 @@ The documentation uses these words for the different forms of a template:
   - template file: a file on disk under one of the [Gledki.Roots], for
     example `view.htm`. `path` is the path, passed to a method, for example
     `view`; `fullPath` is the full path to the template file, found by
-    walking the Roots.
+    walking the Roots in their order. The first found template file is used,
+    so a root before another one can have its own files with the same names,
+    which is convenient for themes, sites for several domains and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text by the directives
     `wrapper` and `include`, with the comments `${# …}` removed and the
@@ -162,7 +170,8 @@ may be only after the dot. All this is removed, when the template is compiled:
 ${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
 removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
 version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files after an update.
+the compiled file is deleted, so delete these files (`*.htmc`) after an
+update.
 
 In the arguments of a call the spaces stay in the text of the call, which the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
