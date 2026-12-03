@@ -20,6 +20,12 @@ The possibilities of this simple but powerful technique inspired me to write
 this wrapper.
 Ah, and „gledki(гледки)“ means "views" in Bulgarian.
 
+[Gledki.Exec] takes the stash of the execution as an argument and does not use
+the shared [Gledki.Stash], so one Gledki can be used by many goroutines at the
+same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
+[Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
+argument, like Exec, and Gledki.Stash, MergeStash and Exec are removed.
+
 See the tests and sample templates for usage examples.
 
 # Terms
@@ -28,7 +34,7 @@ Basic:
 
   - Tag or placeholder - the identifier between the delimiters ${ and }. Note
     that the tag is everything, including spaces. For `${ a tag }` the tag
-    is ` a tag `. During preprocessing Gledki removes the leading and
+    is `" a tag "`. During preprocessing Gledki removes the leading and
     trailing spaces.
   - Stash - a map[string]any. It is used to assign any type of data to a
     key, so that the tags, which match the keys, are replaced with their
@@ -39,7 +45,9 @@ The documentation uses these words for the different forms of a template:
   - template file: a file on disk under one of the [Gledki.Roots], for
     example `view.htm`. `path` is the path, passed to a method, for example
     `view`; `fullPath` is the full path to the template file, found by
-    walking the Roots.
+    walking the Roots in their order. The first found template file is used,
+    so a root before another one can have its own files with the same names,
+    which is convenient for themes, sites for several domains and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text by the directives
     `wrapper` and `include`, with the comments `${# …}` removed and the
@@ -110,7 +118,7 @@ the call does not run.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
-them. An end delimiter inside a literal (`${IfElse(a, `}`, `x`)}`) ends the
+them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
 tag, so such a call is a compile error. Nested Exec calls are limited by
 [Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
 itself, starts the count again.
@@ -162,7 +170,8 @@ may be only after the dot. All this is removed, when the template is compiled:
 ${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
 removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
 version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files after an update.
+the compiled file is deleted, so delete these files (for example `*.htmc`)
+after an update.
 
 In the arguments of a call the spaces stay in the text of the call, which the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is

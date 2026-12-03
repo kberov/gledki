@@ -177,9 +177,6 @@ func TestCompileFieldSpaces(t *testing.T) {
 // withPerson returns a stash with a new person under the key `user`.
 func withPerson() Stash { return Stash{"user": newPerson()} }
 
-// pointer returns a pointer to `v`.
-func pointer[T any](v T) *T { return &v }
-
 // fieldTagCases are the cases of [TestFieldTags]. The numbers are the rules in
 // the section "Dot notation" of the package documentation.
 var fieldTagCases = []callCase{
@@ -204,7 +201,7 @@ var fieldTagCases = []callCase{
 	{name: "a struct, not a pointer", files: page("[${user.FirstName}]"),
 		stash: Stash{"user": *newPerson()}, want: "[Ana]"},
 	{name: "a pointer to a pointer", files: page("[${user.FirstName}]"),
-		stash: Stash{"user": pointer(newPerson())}, want: "[]"},
+		stash: Stash{"user": new(newPerson())}, want: "[]"},
 	{name: "changed by a function", files: page("${user.FirstName}${SwapUser()} ${user.FirstName}"),
 		stash: withPerson(), want: "Ana Boris"},
 	{name: "changed before Exec", files: map[string]string{
@@ -584,7 +581,7 @@ var missingFieldCases = []missingFieldCase{
 	{"missing key", "user.FirstName", Stash{}},
 	{"nil", "user.FirstName", Stash{"user": nil}},
 	{"nil pointer", "user.FirstName", Stash{"user": (*person)(nil)}},
-	{"a pointer to a pointer", "user.FirstName", Stash{"user": pointer(newPerson())}},
+	{"a pointer to a pointer", "user.FirstName", Stash{"user": new(newPerson())}},
 	{"a string under the key", "user.FirstName", Stash{"user": "Ana"}},
 	{"a map under the key", "user.FirstName", Stash{"user": Stash{"FirstName": "Ana"}}},
 	{"no such field", "user.FristName", withPerson()},

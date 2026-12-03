@@ -20,7 +20,7 @@ BENCH_FILE ?= compare.txt
 BASE ?= $(shell git describe --tags --abbrev=0)
 BENCH_COMPARE ?= Compare/page=/engine=Gledki
 
-.PHONY: default all fmt lint test bench bench_compare clean
+.PHONY: default all fmt lint readme readme_check test bench bench_compare clean
 
 default: all
 
@@ -36,10 +36,20 @@ lint:
 		echo 'golangci-lint is missing, see https://golangci-lint.run/welcome/install/'; exit 1; }
 	golangci-lint run $(PKGS)
 
+# README.md is made from the template internal/readme/README.md, the
+# documentation of the package and its examples. Do not change it by hand.
+readme:
+	$(info ******************** writing README.md ********************)
+	go run ./internal/readme
+
+readme_check:
+	$(info ******************** checking README.md ********************)
+	go run ./internal/readme -check
+
 # The tests run twice: the race detector makes the code slower and may change
 # what is allocated, so the tests, which count allocations, must also pass
 # without it.
-test: clean lint
+test: readme_check clean lint
 	$(info ******************** running tests ********************)
 	go test -failfast $(TESTFLAGS) -coverprofile=coverage.out $(PKGS)
 	go test -failfast -race $(TESTFLAGS) $(PKGS)

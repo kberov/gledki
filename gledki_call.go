@@ -144,7 +144,7 @@ func newExecution(t *Gledki, stash Stash, top *topExecution) *execution {
 	if top != nil {
 		return &execution{t: t, stash: stash, top: top}
 	}
-	top = &topExecution{execution: execution{t: t, stash: stash}}
+	top = &topExecution{t: t, stash: stash}
 	top.top = top
 	top.args = top.first[:0]
 	return &top.execution
