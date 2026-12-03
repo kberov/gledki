@@ -45,13 +45,11 @@ func init() {
 	gledki.Func(`Escape`, gledki.StashFunc1(escape))
 }
 
-// escape is the template function `Escape`: `${Escape(name)}` writes the value
-// of the stash key `name` escaped, so the value in the stash stays as it is
-// and cannot be escaped twice. The value must be a string.
+// escape is the template function `Escape`:
+// `<% Escape(name) %>` writes the value of the stash key `name` escaped, so
+// the value in the stash stays as it is and cannot be escaped twice. The value
+// must be a string.
 func escape(_ gledki.Stash, value string) string {
 	return html.EscapeString(value)
 }
 ```
-
-
-

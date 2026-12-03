@@ -34,7 +34,7 @@ Basic:
 
   - Tag or placeholder - the identifier between the delimiters ${ and }. Note
     that the tag is everything, including spaces. For `${ a tag }` the tag
-    is ` a tag `. During preprocessing Gledki removes the leading and
+    is `" a tag "`. During preprocessing Gledki removes the leading and
     trailing spaces.
   - Stash - a map[string]any. It is used to assign any type of data to a
     key, so that the tags, which match the keys, are replaced with their
@@ -118,7 +118,7 @@ the call does not run.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
-them. An end delimiter inside a literal (`${IfElse(a, `}`, `x`)}`) ends the
+them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
 tag, so such a call is a compile error. Nested Exec calls are limited by
 [Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
 itself, starts the count again.
@@ -170,8 +170,8 @@ may be only after the dot. All this is removed, when the template is compiled:
 ${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
 removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
 version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files (`*.htmc`) after an
-update.
+the compiled file is deleted, so delete these files (for example `*.htmc`)
+after an update.
 
 In the arguments of a call the spaces stay in the text of the call, which the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
