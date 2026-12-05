@@ -90,10 +90,9 @@ var compareCases = []compareCase{
 		gledki: map[string]string{
 			"page.htm": "<ul>" + strings.Repeat("${include part}", 5) + "</ul>",
 			"part.htm": "<li>${v}</li>"},
-		// Is there an equivalent way in text/template to just use the defined
-		// macro without always defining it or without using a "template"
-		// command??? Now it is not completely fare. text/template simply
-		// misses this feature.
+		// {{define}} is parsed once, in prepare; {{template}} is how
+		// text/template executes a part, at run time, while Gledki inlines
+		// `include` when the template is compiled.
 		std: `{{define "part"}}<li>{{.v}}</li>{{end}}<ul>` +
 			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
 }

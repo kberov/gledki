@@ -5,76 +5,99 @@ Package gledki provides a templates and data manager, and a preprocessor for
 Because fasttemplate is minimalistic, the need for this wrapper arose. Two
 template directives were implemented – `wrapper` and `include`. They make
 [gledki] powerful enough for use in big and complex web applications.
-Diectives are applied and comments `${# …}` are removed  in one pass when a
+Directives are applied and comments `${# …}` are removed in one pass when a
 template is compiled; a line with only comments is removed entirely.
 
-The main template (the one which partial path you pass as argument to
+The main template (the one whose partial path you pass as argument to
 [Gledki.Exec]) can be compiled from several files – as many as you need –
 with the simple approach of wrapping and including partial files recursively.
-[TagFunc] allows us to keep logic into our Go code and prepare pieces of the
-output as needed. Leveraging cleverly TagFunc gives us complete separation of
-concerns – output and logic. In a function of type TagFunc we can invoke
-[Gledki.Compile] in our Go code to prepare partial templates, make any
-calculations and prepare the output for replacement in the current template. No
-need to learn a new template language. The possibilities of this simple but
+[TagFunc] allows us to keep logic in our Go code and prepare pieces of the
+output as needed. Using TagFunc cleverly gives us complete separation of
+concerns – output and logic. In a function of type TagFunc we can call
+[Gledki.Exec] in our Go code to execute partial templates, make any
+calculations and write the output in place of the tag in the current template.
+No need to learn a new template language. The possibilities of this simple but
 powerful technique inspired me to write this wrapper.
 Ah, and „gledki(гледки)“ means "views" in Bulgarian.
 
 [Gledki.Exec] takes the stash of the execution as an argument and does not use
-the shared together with the [Gledki] instance [Gledki.Stash], so one Gledki
-instance can be used by many goroutines at the same time, each with its own
-stash. [Gledki.Stash], [Gledki.MergeStash] and [Gledki.Execute] are deprecated:
-in v0.8.0 Execute takes the stash as an argument, like does Exec now, and
-Gledki.Stash, MergeStash and Exec are removed.
+[Gledki.Stash], which belongs to the [Gledki] instance and so is shared by all
+goroutines using it. So one Gledki instance can be used by many goroutines at
+the same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
+[Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
+argument, as Exec does now, and Gledki.Stash, MergeStash and Exec are removed.
 
 See the tests and sample templates for usage examples.
 
 # Features
 
-  - Speed. By using cleverly fasttemplate, Gledki is faster even than it and
-    between two and sixteen times faster (when used only with tags as values
-    and [TagFunc]) than [text/template]. See the section Speed at the end.
-  - Templates compile-time directives `wrapper path/to/file`
+  - Speed. Built on fasttemplate, Gledki is even faster than it for values in
+    the stash (without allocations) and as fast for [TagFunc]. It is nine to
+    sixteen times faster than [text/template] with values and TagFuncs, and
+    two to five times faster with numbers, fields, conditions and calls. See
+    BenchmarkCompare in gledki_compare_test.go and the section Speed in
+    README.md.
+  - Compile-time template directives `wrapper path/to/file`
     and `include path/to/file`.
   - Strict separation of concerns. No templates intermingled with ifs and
-    elses. No hard to read template files. Programming stays in Go. Templates
-    only call compiled functions, written in Go.
-  - Two ways of usage:
-    1. Same as fasttemplate - just add tags to the stash and then call
-    [Gledki.Exec] - fastest possible;
-    2. Call user defined functions and prepared as values [TagFunc] from within
-    the templates - most convenient and stil many times faster than
+    elses. No hard-to-read template files. Programming stays in Go. Templates
+    only call functions, written in Go.
+  - Use it as fasttemplate: put values and [TagFunc]s under keys in the stash
+    and call [Gledki.Exec]. This is the fastest way.
+  - Call builtins and functions of the user from the templates. This is the
+    most convenient way, and still two to five times faster than
     [text/template].
-  - A Just In Time compiler of template files and an Interpreter of a very
-    small subset of Go syntax via [parser.ParseExpr]. Compiled template files
-    can be cached in memory and on disk via [CacheTemplates].
-  - Assign values to tags from within the template or from within your Go code
-    via the builtin [Set].
+  - Templates are compiled on first use. Calls are written in a very small
+    subset of Go syntax (names, literals and calls), parsed once with
+    [go/parser.ParseExpr] when the template is compiled. Compiled templates are
+    kept in memory and their compiled text in compiled files on disk; set
+    [CacheTemplates] to false during development.
+  - Assign values to stash keys from the template with the builtin Set; [Set]
+    is also exported, so the same function can be used from Go.
   - Conditions are supported via builtin functions [If], [IfElse], [Unless].
-  - Loops can be easily supported via a future builtin Each function and even
-    now va a function, provided by the user.
-  - Dot notation `user.Firstname`. TODO: many levels of objects, may be again
+  - Loops can be written now as a function of the user; a builtin Each is
+    planned.
+  - Dot notation `user.FirstName`. TODO: many levels of objects, maybe again
     up to [Gledki.IncludeLimit].
   - Functions, provided by the user.
-  - More output types. In addition to the types, supported by fasttemplate,
-    Gledki also can output numbers and through the user functions it can
-    accept and output any user defined type.
-  - Todo: components(стави=stavi) to produce output via higher-order functions,
-    returning [TagFunc] from within our Go code.
-  - ... Todo: lay out what I missed.
+  - More output types. In addition to the types supported by fasttemplate,
+    Gledki also writes integers and floats. A function of the user can take a
+    parameter of any type, also a type of the program, but it must return a
+    type which can be written (see Values).
+  - Comments `${# …}`, removed when the template is compiled.
+  - The builtin Exec executes another template file with the same stash at
+    run time, so a part can be chosen by a condition:
+    ${If(showForm, Exec(`partials/form`))}.
+  - Nested calls as in Go; the parts of If, IfElse and Unless run only when
+    they are chosen.
+  - Several root folders, walked in their order ([Gledki.Roots]), for themes
+    and multi-domain sites.
+  - Delimiters of your choice ([Gledki.Tags]).
+  - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
+    template cannot include itself forever.
+  - Clear errors: a compile error names the template file and the line; at
+    run time a panic names the template with the chain of Exec calls, the call
+    and the argument.
+  - One Gledki can be used by many goroutines at the same time, each
+    execution with its own stash.
+  - The template files can be loaded at once by [New] (loadFiles) or as needed.
+  - Names in any language, as in Go: ${потребител.Име}.
+  - Todo: components (ставки, stavki) to produce output via higher-order
+    functions, returning [TagFunc] from within our Go code.
 
 # Terms
 
 Basic:
 
-  - Delimiter - starting and ending sets of charecters, used to control the
-    switching process between stash keys and text, used for output. These can
-    be any combination of rarely used characters in the the text file, used as
-    template. The default pair of delimiters is `${` and `}`.
-  - Tag or placeholder - the identifier between the delimiters. Note that
+  - Delimiters - the starting and the ending sequence of characters, which
+    separate the tags from the text for output. They can be any combination of
+    characters, which are rarely used in the text of the template. They are
+    passed to [New] (see [Gledki.Tags]); the examples in this documentation
+    use `${` and `}`.
+  - Tag or placeholder - everything between the delimiters. Note that
     the tag is everything, including spaces. For `${ a tag }` the tag is
     `" a tag "`. During preprocessing Gledki removes the leading and
-    trailing spaces, so `" a tag "` becomes .`"a tag"`. This means, that you
+    trailing spaces, so `" a tag "` becomes `"a tag"`. This means that you
     can safely write `${ a key }` and know that only "a key" will be looked
     for in the stash.
   - Stash - a map[string]any. It is used to assign any type of data to a
@@ -84,12 +107,13 @@ Basic:
 The documentation uses these words for the different notions of a template:
 
   - template file: a file on disk under one of the [Gledki.Roots], for
-    example `view.htm`. `path` is the path, passed to a method, for example
-    `myhandler/view`; `fullPath` - `tpls/my/view.htm` is the full path to the
-    template file, found by walking the [Gledki.Roots] in their order. The
-    first found template file is used, so a root before another one can have
-    its own files with the same names, which is convenient for themes,
-    multidomain sites and so on.
+    example `tpls/myhandler/view.htm`. `path` is the path, passed to a
+    method, for example `myhandler/view`; `fullPath` is the full path of the
+    template file, for example `tpls/myhandler/view.htm` (root `tpls`,
+    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order.
+    The first found template file is used, so a root before another one can
+    have its own files with the same names, which is convenient for themes,
+    multi-domain sites and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text after applying the
     directives `wrapper` and `include`, with the comments `${# …}` removed and
@@ -116,17 +140,17 @@ Go:
 
 A template sees only the stash: a name in it is a stash key, never a variable,
 function or package of the Go program. It can call only the builtins below and
-explicitely registered by the user functions; a call of any unknown function
-stays a placeholder. So a template can use the values, which the program puts
-in the stash, and the exported fields of the structs, assigned to stash keys
-(see Dot notation), but it cannot reach anything else in the program, except
-the functions, which the program registers for templates (see Functions of the
-user).
+the functions which the program registers with [Func] (see Functions of the
+user); a call of any other function stays a placeholder. So a template can use
+the values, which the program puts in the stash, and the exported fields of
+the structs under stash keys (see Dot notation), but it cannot reach anything
+else in the program.
 
-The builtins are [If], [IfElse], [Unless] - the opposite of If, since a
-condition cannot be negated in a template, Exec - it executes another template
-file with the same stash and writes to the output, like [Gledki.Exec], and Set
-- ${Set(`key`, value)} writes the value under key in the stash.
+The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
+condition cannot be negated in a template), Exec (it executes another template
+file with the same stash and writes its output, like [Gledki.Exec]) and [Set]
+(${Set(`key`, value)} writes the value under key in the stash and writes
+nothing to the output).
 
 The condition of If, IfElse and Unless must be a boolean value in the stash, a
 struct field of type `bool`, `true` or `false`, or a call of a function of the
@@ -155,17 +179,19 @@ template only calls. The tag content is parsed with [go/parser.ParseExpr] once,
 when the template is compiled; a wrong call of a builtin is a compile error
 with the template file and the line, and a call of an unknown function stays a
 placeholder and is logged as a warning. When the template is executed, the
-stash wins: if it has a key equal to the tag content, its value is written to the output, and
-no call is invoked.
+stash wins: if it has a key equal to the tag content, its value is written to
+the output, and no call is invoked.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
 them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
-tag, so such a call is a compile error. If you want to output a delimiter,
-write it as bytes. For example "\x7d" is "}" - U+007D RIGHT CURLY BRACKET:
-`${ If(true, "\x7d") }`. Nested Exec calls are limited by
-[Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
-itself, starts the count again.
+tag, so such a call is a compile error. To write a delimiter, use an escape
+sequence in a double-quoted string: "\x7d" is "}" (U+007D RIGHT CURLY
+BRACKET), so `${ If(true, "\x7d") }` writes "}", and "\x24\x7b" is "${". In a
+string in backticks there are no escapes. See [Unicode charts] and
+[Strings in Go]. Nested Exec calls are limited by [Gledki.IncludeLimit]; a
+[TagFunc] in the stash, which calls [Gledki.Exec] itself, starts the count
+again.
 
 # Values
 
@@ -227,9 +253,9 @@ nil.X, true.X and false.X, because nil, true and false are literals there:
 
 	template file path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
 
-The directives `include` and `wrapper` are applied to compile the template
-file, so ${include .X} includes the file ".X" + [Gledki.Ext], for example
-".X.htm".
+The directives `include` and `wrapper` are recognized before dotted names, so
+${include .X} is not the dotted name include.X: it includes the file ".X" +
+[Gledki.Ext], for example ".X.htm".
 
 The value is taken in this order, when the tag is written or when the call
 runs:
@@ -300,7 +326,7 @@ is used many times, a key of its own is cheaper:
 	stash["firstName"] = user.FirstName
 
 The names are read as in Go, but the following things behave differently for
-maybe not so obvious reasons:
+reasons which may not be obvious:
 
   - A missing value or field, or a nil pointer, writes nothing, or is nil as an
     argument. In Go it is a compile error or a panic.
@@ -313,9 +339,8 @@ maybe not so obvious reasons:
     the name is ambiguous. Here the field is used.
   - There is only one dot, and there are no parentheses around the names.
   - Because the tags are simply strings, in the tags ${nil.X}, ${true.X} and
-    ${false.X} the first part before the dot is looked up as keys in the stash.
-    If there are such keys they will be tried to be interpretted as a Go
-    structures.
+    ${false.X} the name before the dot is a stash key, so ${true.X} writes the
+    field X of the struct under the key "true".
 
 # Literals
 
@@ -325,14 +350,14 @@ as ${true}, is not a call, so it is still a key.) Numbers are written as in Go
 too: 10, 1_000, 0xff, 2.5, 1e3. An integer with an extra 0 in front is octal:
 010 is 8, and 08 is a compile error. For the text 010 write the string `010`.
 
-A literal gets the type of its value once, when the template is compiled, by
-the rules of Go for constants without a type. For a function of the user with
-an int64 parameter 3 is an int64, with a float64 parameter it is a float64;
-with a parameter of type any it is an int (and 3.0 is a float64).  Named types
-work too: `GB` fits a parameter of `type Code string`. A literal, which does
-not fit, is a compile error with the template file and the line, for example
-3.5 for an int, 300 for a uint8, a string for a bool or a []byte, or nil for a
-string:
+A literal gets the type of its parameter once, when the template is compiled,
+by the rules of Go for constants without a type. For a function of the user
+with an int64 parameter 3 is an int64, with a float64 parameter it is a
+float64; with a parameter of type any it is an int (and 3.0 is a float64).
+Named types work too: `GB` fits a parameter of `type Code string`. A literal,
+which does not fit, is a compilation error with the template file and the line,
+for example 3.5 for an int, 300 for a uint8, a string for a bool or a []byte,
+or nil for a string:
 
 	If(`signedIn`, name): argument 1: `signedIn` does not fit bool
 
@@ -358,10 +383,14 @@ happen. First the arguments get their values: a stash key its value, a dotted
 name the value of the field (or of the key with the whole name), a literal its
 ready value and a nested call its result (see below). Then the function is
 called with these values. Last, its result is written at the place of the tag,
-as a stash value is (see Values): a TagFunc is called with the writer. (The Go
-functions [If], [IfElse] and [Unless], used in a stash, return a TagFunc, which
-writes the chosen argument; in a template the choice is written at once,
-without making a [TagFunc] first (an allocation less for every call).)
+as a stash value is (see Values): a TagFunc is called with the writer.
+
+The builtins If, IfElse and Unless in a template are not the Go functions [If],
+[IfElse] and [Unless]. The Go functions are called in Go: they choose the
+argument and return a [TagFunc], which is put in the stash and writes the
+chosen argument later, when fasttemplate reaches its tag. In a template the
+builtin chooses the argument and writes it to the output at once, when the tag
+is executed. No TagFunc is made, which saves one allocation for every call.
 
 A nested call is evaluated as in Go. There are three rules, and a Go programmer
 knows them all:
@@ -373,16 +402,15 @@ knows them all:
     function. A TagFunc, which a nested function returns, is passed as it is,
     and when it is written, it gets the text of the call, which writes it, as
     its tag.
- 2. The chosen parts of If, IfElse and Unless run only when they are chosen, as the
+ 2. The parts of If, IfElse and Unless run only when they are chosen, as the
     branches of if in Go: in ${If(u, Exec(`p`))} the file `p` is executed
     only when u is true. Such a part gets a TagFunc, which runs the nested call
     when it is written.
- 3. Set keeps a call, as x := func() T { … } in Go keeps a closure:
-    - after ${Set(`x`, Hello())} every ${x} calls Hello again;
-    - after ${Set(`x`, Exec(`p`))} it executes the file `p` again;
-    - and after ${Set(`x`, If(u, `a`))} it reads u again.
-    So the key x holds a TagFunc, and ${If(x, …)} panics, as a function is not
-    a bool in Go.
+ 3. Set keeps a call, as x := func() T { … } in Go keeps a closure: after
+    ${Set(`x`, Hello())} every ${x} calls Hello again, after
+    ${Set(`x`, Exec(`p`))} it executes the file `p` again, and after
+    ${Set(`x`, If(u, `a`))} it reads u again. So the key x holds a TagFunc,
+    and ${If(x, …)} panics, as a function is not a bool in Go.
 
 The result must fit the parameter, as in Go: it must be assignable to it (a
 named type, type Code string, does not fit a string parameter). A result of
@@ -393,8 +421,8 @@ they can be nested only as a part of If, IfElse or Unless or as the value of
 Set:
 
 	If(Hello(), `x`): argument 1: Hello() returns string, not bool
-	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value;
-	only a part of If, IfElse or Unless and the value of Set can be such a call.
+	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If,
+	IfElse or Unless and the value of Set can be such a call
 
 Calls can be nested as deep as in Go. This is only so *to be as in Go*: the
 logic belongs to Go, and the templates should only call. Programming in the
@@ -425,9 +453,9 @@ and call them like the builtins:
 
 A function, which returns a bool, can be the condition of If, IfElse and
 Unless. So a condition, however complex, is written in Go, and the template
-only names the answer; Gledki on pourpose does not support operators to
-strictly separate concerns - programming and output, and the user does not
-learn a new language:
+only names the answer. Gledki does not support operators on purpose: to
+strictly separate the concerns, programming and output, and so that the user
+does not have to learn a new language:
 
 	// in Go
 	func init() {
@@ -452,13 +480,16 @@ is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
 	}
 
 The stash of the current execution is passed first. As a rule, a function only
-reads it and returns a result; Set is the builtin, which can be used to write to the stash.
+reads it and returns a result; [Set] is the builtin, which writes to the stash.
 Nothing checks this: the stash is a map, and a function can write to it. Then
 a written value can be used with its tag after the call and in the templates
 executed with Exec after it. A written key, equal to the content of a
 later call tag, wins over that call, as any stash key does. So, as with Set, a
 stash must not be shared by executions, which run at the same time (see
 [Gledki.Exec]).
+
+[Unicode charts]: https://www.unicode.org/charts/
+[Strings in Go]: https://go.dev/blog/strings
 */
 package gledki
 
@@ -540,11 +571,11 @@ type Gledki struct {
 	// File extension of the templates, for example: ".htm".
 	Ext string
 	// Root folders, where template files reside, for example
-	// ["./templates","example.com","themeX"]. They will be walked up in the
-	// order they are provided to find the template file, passed to
-	// [Gledki.Execute]. The first found template is used.
+	// ["./templates","example.com","themeX"]. They are walked in the order
+	// they are provided to find the template file, passed to [Gledki.Exec].
+	// The first found template is used.
 	Roots []string
-	// Pair of Tags, for example:  "${", "}".
+	// The pair of delimiters, for example "${" and "}".
 	Tags [2]string
 	// How deeply files can be wrapped and included into each other. The main
 	// template file is at depth 0; every `include` and every `wrapper` puts
@@ -553,7 +584,7 @@ type Gledki struct {
 	// can be called from templates, executed by other Exec calls (see Calls in
 	// the package documentation).
 	IncludeLimit int
-	// Any logger defining Debug, Error, Info, Warn... See tmpls.Logger.
+	// Any logger defining Debug, Error, Info, Warn... See [Logger].
 	Logger Logger
 	// fullPaths remembers, for each template path passed to toFullPath, the
 	// full path of the file which toFullPath found on disk. The next time the

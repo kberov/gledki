@@ -53,6 +53,3 @@ func escape(_ gledki.Stash, value string) string {
 	return html.EscapeString(value)
 }
 ```
-${ If(true, "\x7d") } is U+007D RIGHT CURLY BRACKET.
-See [Unicode charts](https://www.unicode.org/Public/18.0.0/charts/) and
-[Strings, bytes, runes and characters in Go](https://go.dev/blog/strings).
