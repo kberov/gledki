@@ -9,11 +9,10 @@ import "io"
 // string, an integer, a float or [TagFunc]. If there is no else part, use
 // [If].
 func IfElse(cond bool, then, els any) TagFunc {
-	v := els
 	if cond {
-		v = then
+		return value(then)
 	}
-	return value(v)
+	return value(els)
 }
 
 // If allows chunks of content to be written to the template conditionally. If

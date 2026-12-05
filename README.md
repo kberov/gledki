@@ -5,57 +5,96 @@ Package gledki provides a templates and data manager, and a preprocessor for
 
 Because fasttemplate is minimalistic, the need for this wrapper arose. Two
 template directives were implemented – `wrapper` and `include`. They make
-[gledki] powerful enough for use in big and complex web applications.
-Comments `${# …}` are removed when a template is compiled; a line with only
-comments is removed entirely.
+[gledki](https://pkg.go.dev/github.com/kberov/gledki) powerful enough for use in big and complex web applications.
+Diectives are applied and comments `${# …}` are removed  in one pass when a
+template is compiled; a line with only comments is removed entirely.
 
 The main template (the one which partial path you pass as argument to
 [Gledki.Exec]) can be compiled from several files – as many as you need –
 with the simple approach of wrapping and including partial files recursively.
 [TagFunc] allows us to keep logic into our Go code and prepare pieces of the
 output as needed. Leveraging cleverly TagFunc gives us complete separation of
-concerns – output and logic. In a TagFunc we can invoke [Gledki.Compile] to
-prepare partial templates, make any calculations and prepare the output for
-replacement in the current template. No need to learn a new template language.
-The possibilities of this simple but powerful technique inspired me to write
-this wrapper.
+concerns – output and logic. In a function of type TagFunc we can invoke
+[Gledki.Compile] in our Go code to prepare partial templates, make any
+calculations and prepare the output for replacement in the current template. No
+need to learn a new template language. The possibilities of this simple but
+powerful technique inspired me to write this wrapper.
 Ah, and „gledki(гледки)“ means "views" in Bulgarian.
 
 [Gledki.Exec] takes the stash of the execution as an argument and does not use
-the shared [Gledki.Stash], so one Gledki can be used by many goroutines at the
-same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
-[Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
-argument, like Exec, and Gledki.Stash, MergeStash and Exec are removed.
+the shared together with the [Gledki](https://pkg.go.dev/github.com/kberov/gledki#Gledki) instance [Gledki.Stash], so one Gledki
+instance can be used by many goroutines at the same time, each with its own
+stash. [Gledki.Stash], [Gledki.MergeStash] and [Gledki.Execute] are deprecated:
+in v0.8.0 Execute takes the stash as an argument, like does Exec now, and
+Gledki.Stash, MergeStash and Exec are removed.
 
 See the tests and sample templates for usage examples.
+
+## Features
+
+  - Speed. By using cleverly fasttemplate, Gledki is faster even than it and
+    between two and sixteen times faster (when used only with tags as values
+    and [TagFunc]) than [text/template]. See the section Speed at the end.
+  - Templates compile-time directives `wrapper path/to/file`
+    and `include path/to/file`.
+  - Strict separation of concerns. No templates intermingled with ifs and
+    elses. No hard to read template files. Programming stays in Go. Templates
+    only call compiled functions, written in Go.
+  - Two ways of usage: 1. Same as fasttemplate - just add tags to the stash and then call
+    [Gledki.Exec] - fastest possible; 2. Call user defined functions and prepared as values [TagFunc] from within
+    the templates - most convenient and stil many times faster than
+    [text/template].
+  - A Just In Time compiler of template files and an Interpreter of a very
+    small subset of Go syntax via [parser.ParseExpr]. Compiled template files
+    can be cached in memory and on disk via [CacheTemplates].
+  - Assign values to tags from within the template or from within your Go code
+    via the builtin [Set].
+  - Conditions are supported via builtin functions [If], [IfElse], [Unless].
+  - Loops can be easily supported via a future builtin Each function and even
+    now va a function, provided by the user.
+  - Dot notation `user.Firstname`. TODO: many levels of objects, may be again
+    up to [Gledki.IncludeLimit].
+  - Functions, provided by the user.
+  - More output types. In addition to the types, supported by fasttemplate,
+    Gledki also can output numbers and through the user functions it can
+    accept and output any user defined type.
+  - Todo: components(стави=stavi) to produce output via higher-order functions,
+    returning [TagFunc] from within our Go code.
+  - ... Todo: lay out what I missed.
 
 ## Terms
 
 Basic:
 
-  - Tag or placeholder - the identifier between the delimiters ${ and }. Note
-    that the tag is everything, including spaces. For `${ a tag }` the tag
-    is `" a tag "`. During preprocessing Gledki removes the leading and
-    trailing spaces.
+  - Delimiter - starting and ending sets of charecters, used to control the
+    switching process between stash keys and text, used for output. These can
+    be any combination of rarely used characters in the the text file, used as
+    template. The default pair of delimiters is `${` and `}`.
+  - Tag or placeholder - the identifier between the delimiters. Note that
+    the tag is everything, including spaces. For `${ a tag }` the tag is
+    `" a tag "`. During preprocessing Gledki removes the leading and
+    trailing spaces, so `" a tag "` becomes .`"a tag"`. This means, that you
+    can safely write `${ a key }` and know that only "a key" will be looked
+    for in the stash.
   - Stash - a map\[string]any. It is used to assign any type of data to a
     key, so that the tags, which match the keys, are replaced with their
     values.
 
-The documentation uses these words for the different forms of a template:
+The documentation uses these words for the different notions of a template:
 
   - template file: a file on disk under one of the [Gledki.Roots], for
     example `view.htm`. `path` is the path, passed to a method, for example
-    `view`; `fullPath` is the full path to the template file, found by
-    walking the Roots in their order. The first found template file is used,
-    so a root before another one can have its own files with the same names,
-    which is convenient for themes, sites for several domains and so on.
+    `myhandler/view`; `fullPath` - `tpls/my/view.htm` is the full path to the
+    template file, found by walking the [Gledki.Roots] in their order. The
+    first found template file is used, so a root before another one can have
+    its own files with the same names, which is convenient for themes,
+    multidomain sites and so on.
   - template text: the content of a template file, as it is read from disk.
-  - compiled text: the text, produced from a template text by the directives
-    `wrapper` and `include`, with the comments `${# …}` removed and the
-    spaces around the content of every tag trimmed. The directives are
-    already replaced in it; only the placeholders for the values in the
-    [Stash] are left. [Gledki.Compile]
-    returns it.
+  - compiled text: the text, produced from a template text after applying the
+    directives `wrapper` and `include`, with the comments `${# …}` removed and
+    the spaces around the content of every tag trimmed. The directives are
+    already replaced in it; only the placeholders for the values in the [Stash]
+    are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
     `view.htmc`) next to the template file. It contains the compiled text.
   - parsed template: a [fasttemplate.Template] object, made from a compiled
@@ -63,7 +102,7 @@ The documentation uses these words for the different forms of a template:
     writes the output.
   - compiled template: the compiled text together with its parsed template
     and the ready calls (see Calls) and dotted names (see Dot notation) in
-    it, kept in memory.
+    it, kept in memory. It only exists during runtime (for now).
 
 ## Calls
 
@@ -71,26 +110,26 @@ Since v0.7.11 a template can call a few Go functions (builtins) with values
 from the [Stash], so that fewer values have to be assigned as stash values in
 Go:
 
-	<img src="${IfElse(weHaveAUser, `/img/user.svg`, `/img/users-plus.svg`)}">
-	${If(showForm, Exec(`partials/form`))}
+	<img src="${ IfElse(weHaveAUser, `/img/usr.svg`, `/img/usr-plus.svg`) }">
+	${ If(showForm, Exec(`partials/form`)) }
 
 A template sees only the stash: a name in it is a stash key, never a variable,
-function or package of the Go program. It can call only the builtins below; a
-call of any other function stays a placeholder. So a template can use the
-values, which the program puts in the stash, and the exported fields of the
-structs among them (see Dot notation), but it cannot reach anything else in the
-program, except the functions, which the program registers for templates (see
-Functions of the user).
+function or package of the Go program. It can call only the builtins below and
+explicitely registered by the user functions; a call of any unknown function
+stays a placeholder. So a template can use the values, which the program puts
+in the stash, and the exported fields of the structs, assigned to stash keys
+(see Dot notation), but it cannot reach anything else in the program, except
+the functions, which the program registers for templates (see Functions of the
+user).
 
-The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
-condition cannot be negated in a template), Exec (it executes another template
-file with the same stash, like [Gledki.Exec]) and Set (${Set(`key`, value)}
-writes the value under key in the stash and returns nothing).
+The builtins are [If], [IfElse], [Unless] - the opposite of If, since a
+condition cannot be negated in a template, Exec - it executes another template
+file with the same stash and writes to the output, like [Gledki.Exec], and Set - ${Set(`key`, value)} writes the value under key in the stash.
 
-The condition of If, IfElse and Unless must be a bool in the stash, a bool
-field of a struct in it, true or false, or a call of a function of the user,
-which returns a bool (${If(IsAdmin(), …)}, see Functions of the user). Any
-other value from the stash or a field (also a missing one) panics, and the
+The condition of If, IfElse and Unless must be a boolean value in the stash, a
+struct field of type `bool`, `true` or `false`, or a call of a function of the
+user, which returns a `bool` (${If(IsAdmin(), …)}, see Functions of the user).
+Any other value from the stash or a field (also a missing one) panics, and the
 panic names the template (with the chain of Exec calls), the call and the
 argument; any other literal is a compile error.
 
@@ -102,25 +141,27 @@ An argument is one of:
   - a literal: a string in backticks or double quotes ("partials/form"); an
     integer or a float, also a negative one (3, -1.5); or true, false; or nil
     (see Literals);
-  - a nested call: as in Go, it runs first and its result is passed
-    (${If(IsAdmin(), …)}, ${Upper(Name())}). Only the parts of If, IfElse and
+  - a nested call: as in Go, it runs first and its result is passed -
+    ${If(IsAdmin(), …)}, ${Upper(Name())}. Only the parts of If, IfElse and
     Unless and the value of Set are deferred: in the example above
     Exec(`partials/form`) runs only when showForm is true, as a branch of if
     in Go. See How a call runs.
 
-Nothing else is allowed: no operators (only a minus right before a number is
+Nothing else is allowed: no operators (a minus right before a number is
 part of the number) and no characters ('a'). The logic stays in Go; the
 template only calls. The tag content is parsed with [go/parser.ParseExpr] once,
 when the template is compiled; a wrong call of a builtin is a compile error
 with the template file and the line, and a call of an unknown function stays a
 placeholder and is logged as a warning. When the template is executed, the
-stash wins: if it has a key equal to the tag content, its value is written, and
-the call does not run.
+stash wins: if it has a key equal to the tag content, its value is written to the output, and
+no call is invoked.
 
 Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
 siblings execute the compiled text with fasttemplate and know nothing about
 them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
-tag, so such a call is a compile error. Nested Exec calls are limited by
+tag, so such a call is a compile error. If you want to output a delimiter,
+write it as bytes. For example "\\x7d" is "}" - U+007D RIGHT CURLY BRACKET:
+`${ If(true, "\x7d") }`. Nested Exec calls are limited by
 [Gledki.IncludeLimit]; a [TagFunc] in the stash, which calls [Gledki.Exec]
 itself, starts the count again.
 
@@ -128,11 +169,11 @@ itself, starts the count again.
 
 A value is written, when it is a string, a \[]byte, an integer (int, int8 to
 int64, uint, uint8 to uint64), a float (float32 or float64) or a [TagFunc]; nil
-writes nothing. A value of any other type panics, also a bool and a type of the
-program, such as `type Cents int64`. This is true for the values in the stash,
-for the fields of the structs in it, written by tags (see Dot notation), for
-the results of calls and for the arguments, which [If], [IfElse] and [Unless]
-write.
+writes nothing. A value of any other type panics, also a bool and any arbitrary
+type of the current program, such as `type Cents int64`. This is true for the
+values in the stash, for the fields of the structs in it, written by tags (see
+Dot notation), for the results of calls and for the arguments, which [If],
+[IfElse] and [Unless] write.
 
 Integers are written in decimal. A byte is a uint8 and a rune is an int32, so
 they are written as numbers too. Floats are written in the shortest exact form,
@@ -168,7 +209,7 @@ A dotted name is a name, a dot and a name: a stash key and a field. It is read
 with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
-${ user .  FirstName } becomes ${user.FirstName}. Spaces inside a name are not
+${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
 removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
 version may have a tag with spaces around the dot. It writes no field, until
 the compiled file is deleted, so delete these files (for example `*.htmc`)
@@ -182,10 +223,11 @@ There is only one dot. Any other tag, also with more dots (${a.b.c}), is an
 ordinary placeholder. As arguments, more dots are a compile error, and so are
 nil.X, true.X and false.X, because nil, true and false are literals there:
 
-	template file /path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
+	template file path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
 
-The directives `include` and `wrapper` come first, so ${include .X} includes
-the file .X.
+The directives `include` and `wrapper` are applied to compile the template
+file, so ${include .X} includes the file ".X" + [Gledki.Ext], for example
+".X.htm".
 
 The value is taken in this order, when the tag is written or when the call
 runs:
@@ -199,10 +241,10 @@ runs:
     Set reads the field each time it runs.
   - Otherwise there is no value. A tag writes nothing, and an argument is nil,
     as for a missing key. So a missing condition panics. This is so, when the
-    stash is nil or has no key user, when the value under it is nil, a nil
-    pointer, a map or anything else but a struct, when the struct has no such
-    field or the field is not exported, when two embedded structs on the same
-    level have it, and when it comes from an embedded struct through a nil
+    stash is `nil` or has no key `user`, when the value under it is `nil`, a
+    `nil` pointer, a map or anything else but a struct, when the struct has no
+    such field or the field is not exported, when two embedded structs on the
+    same level have it, and when it comes from an embedded struct through a nil
     pointer. So a wrong name is not reported: the type of the value is not
     known, when the template is compiled.
 
@@ -211,11 +253,11 @@ method there is no value. The fields of embedded structs work as in Go:
 ${user.ID} also writes the field ID of a struct, which is embedded in the
 struct under user.
 
-In a tag a field is written the same way a value in the stash is (see Values).
-So a bool, a type of the program and a pointer (\*string) panic, and a nil
-interface writes nothing. A [TagFunc] is called with the whole name (user.Body)
-as its tag. A nil TagFunc panics, also when it is a field, which the program
-has not set.
+In a tag a struct field is written the same way a value in the stash is (see
+Values). So a bool, a type of the current program and a pointer (\*string)
+panic, and a `nil` interface writes nothing. A [TagFunc] is called with the
+whole name (user.Body) as its tag. A `nil` TagFunc panics, also when it is a
+field, which the program has not set.
 
 As an argument a field keeps its own type and value, and nothing is converted.
 Its type is checked when the call runs, as for a value from the stash: a bool
@@ -255,34 +297,40 @@ is used many times, a key of its own is cheaper:
 
 	stash["firstName"] = user.FirstName
 
-The names are read as in Go, but these things are different:
+The names are read as in Go, but the following things behave differently for
+maybe not so obvious reasons:
 
   - A missing value or field, or a nil pointer, writes nothing, or is nil as an
     argument. In Go it is a compile error or a panic.
-  - A stash key with the whole name comes first.
+  - A stash key with the whole name is replaced first with its value, if found.
+    If we have a stash key `user.Name`, it is used. The field `Name` of the
+    stash key `user` is shadowed, because the engine always looks first for the
+    whole tag and executes the dot notation only if such key is not found.
   - Methods are not supported, and they do not hide fields. In Go a method hides
     a field with the same name, which is embedded deeper, and on the same level
     the name is ambiguous. Here the field is used.
   - There is only one dot, and there are no parentheses around the names.
-  - In the tags ${nil.X}, ${true.X} and ${false.X} the first name is a stash
-    key.
+  - Because the tags are simply strings, in the tags ${nil.X}, ${true.X} and
+    ${false.X} the first part before the dot is looked up as keys in the stash.
+    If there are such keys they will be tried to be interpretted as a Go
+    structures.
 
 ## Literals
 
-The literals true, false and nil mean the same as in Go, so as arguments they
-are never stash keys. (Note: A tag, which is only a name, such as ${true}, is
-not a call, so it is still a key.) Numbers are written as in Go too: 10, 1\_000,
-0xff, 2.5, 1e3. An integer with an extra 0 in front is octal: 010 is 8, and 08
-is a compile error. For the text 010 write the string `010`.
+The literals `true`, `false` and `nil` mean the same as in Go, so when used as
+arguments, they are never stash keys. (Note: A tag, which is only a name, such
+as ${true}, is not a call, so it is still a key.) Numbers are written as in Go
+too: 10, 1\_000, 0xff, 2.5, 1e3. An integer with an extra 0 in front is octal:
+010 is 8, and 08 is a compile error. For the text 010 write the string `010`.
 
-A literal gets the type of its parameter once, when the template is compiled,
-by the rules of Go for constants without a type. For a function of the user
-with an int64 parameter 3 is an int64, with a float64 parameter it is a
-float64; with a parameter of type any it is an int (and 3.0 is a float64).
-Named types work too: `GB` fits a parameter of `type Code string`. A literal,
-which does not fit, is a compile error with the template file and the line, for
-example 3.5 for an int, 300 for a uint8, a string for a bool or a \[]byte, or
-nil for a string:
+A literal gets the type of its value once, when the template is compiled, by
+the rules of Go for constants without a type. For a function of the user with
+an int64 parameter 3 is an int64, with a float64 parameter it is a float64;
+with a parameter of type any it is an int (and 3.0 is a float64).  Named types
+work too: `GB` fits a parameter of `type Code string`. A literal, which does
+not fit, is a compile error with the template file and the line, for example
+3.5 for an int, 300 for a uint8, a string for a bool or a \[]byte, or nil for a
+string:
 
 	If(`signedIn`, name): argument 1: `signedIn` does not fit bool
 
@@ -296,10 +344,10 @@ does returning it as the result, because it is called to be written. So a
 function, which may get nil, must check for it first.
 
 In the parts, which If, IfElse and Unless write, a number becomes the text, as
-it would be written (see Values), so ${If(u, 2.50)} writes 2.5; for 2.50 write
-the string `2.50`. There true and false are a compile error, and nil writes
-nothing. Set keeps any literal, so after ${Set(`show`, true)} the key show can
-be a condition.
+it would be written (see Values), so ${If(u, 2.50)} writes 2.5; to output 2.50
+you have to write the string `2.50`. There true and false are a compile error,
+and nil writes nothing. Set keeps any literal, so after ${Set(`show`, true)}
+the key show can be a condition.
 
 ## How a call runs
 
@@ -311,7 +359,7 @@ called with these values. Last, its result is written at the place of the tag,
 as a stash value is (see Values): a TagFunc is called with the writer. (The Go
 functions [If], [IfElse] and [Unless], used in a stash, return a TagFunc, which
 writes the chosen argument; in a template the choice is written at once,
-without making it.)
+without making a [TagFunc] first (an allocation less for every call).)
 
 A nested call is evaluated as in Go. There are three rules, and a Go programmer
 knows them all:
@@ -323,15 +371,13 @@ knows them all:
     function. A TagFunc, which a nested function returns, is passed as it is,
     and when it is written, it gets the text of the call, which writes it, as
     its tag.
- 2. The parts of If, IfElse and Unless run only when they are chosen, as the
+ 2. The chosen parts of If, IfElse and Unless run only when they are chosen, as the
     branches of if in Go: in ${If(u, Exec(`p`))} the file `p` is executed
     only when u is true. Such a part gets a TagFunc, which runs the nested call
     when it is written.
- 3. Set keeps a call, as x := func() T { … } in Go keeps a closure: after
-    ${Set(`x`, Hello())} every ${x} calls Hello again, after
-    ${Set(`x`, Exec(`p`))} it executes the file `p` again, and after
-    ${Set(`x`, If(u, `a`))} it reads u again. So the key x holds a TagFunc, and
-    ${If(x, …)} panics, as a function is not a bool in Go.
+ 3. Set keeps a call, as x := func() T { … } in Go keeps a closure: - after ${Set(`x`, Hello())} every ${x} calls Hello again; - after ${Set(`x`, Exec(`p`))} it executes the file `p` again; - and after ${Set(`x`, If(u, `a`))} it reads u again.
+    So the key x holds a TagFunc, and ${If(x, …)} panics, as a function is not
+    a bool in Go.
 
 The result must fit the parameter, as in Go: it must be assignable to it (a
 named type, type Code string, does not fit a string parameter). A result of
@@ -342,11 +388,12 @@ they can be nested only as a part of If, IfElse or Unless or as the value of
 Set:
 
 	If(Hello(), `x`): argument 1: Hello() returns string, not bool
-	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call
+	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value;
+	only a part of If, IfElse or Unless and the value of Set can be such a call.
 
-Calls can be nested as deep as in Go. This is only so to be as in Go: the logic
-belongs to Go, and the templates should only call. Programming in the
-templates is the business of the user.
+Calls can be nested as deep as in Go. This is only so \*to be as in Go\*: the
+logic belongs to Go, and the templates should only call. Programming in the
+templates is the business of the user and not recommended.
 
 ## Functions of the user
 
@@ -373,9 +420,11 @@ and call them like the builtins:
 
 A function, which returns a bool, can be the condition of If, IfElse and
 Unless. So a condition, however complex, is written in Go, and the template
-only names the answer; the template has no operators, and the user does not
+only names the answer; Gledki on pourpose does not support operators to
+strictly separate concerns - programming and output, and the user does not
 learn a new language:
 
+	// in Go
 	func init() {
 		gledki.Func("IsAdmin", gledki.StashFunc0(isAdmin))
 	}
@@ -384,7 +433,7 @@ learn a new language:
 		u, ok := s["user"].(*User)
 		return ok && u.Enabled && u.Role == "admin"
 	}
-
+	// in a template file
 	${If(IsAdmin(), Exec(`partials/admin`))}
 
 A nested call of a function of the user runs first, as in Go, also for any
@@ -398,33 +447,36 @@ is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
 	}
 
 The stash of the current execution is passed first. As a rule, a function only
-reads it and returns a result; Set is the builtin, which writes to the stash.
+reads it and returns a result; Set is the builtin, which can be used to write to the stash.
 Nothing checks this: the stash is a map, and a function can write to it. Then
-a written value is seen by the tags after the call and by the templates
-executed with Exec after it, and a written key, equal to the content of a
+a written value can be used with its tag after the call and in the templates
+executed with Exec after it. A written key, equal to the content of a
 later call tag, wins over that call, as any stash key does. So, as with Set, a
 stash must not be shared by executions, which run at the same time (see
 [Gledki.Exec]).
 
 [fasttemplate]: https://pkg.go.dev/github.com/valyala/fasttemplate
-[gledki]: https://pkg.go.dev/github.com/kberov/gledki
 [Gledki.Exec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Exec
 [TagFunc]: https://pkg.go.dev/github.com/kberov/gledki#TagFunc
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [Gledki.Stash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Stash
 [Gledki.MergeStash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.MergeStash
 [Gledki.Execute]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Execute
+[text/template]: https://pkg.go.dev/text/template
+[parser.ParseExpr]: https://pkg.go.dev/go/parser#ParseExpr
+[CacheTemplates]: https://pkg.go.dev/github.com/kberov/gledki#CacheTemplates
+[Set]: https://pkg.go.dev/github.com/kberov/gledki#Set
+[If]: https://pkg.go.dev/github.com/kberov/gledki#If
+[IfElse]: https://pkg.go.dev/github.com/kberov/gledki#IfElse
+[Unless]: https://pkg.go.dev/github.com/kberov/gledki#Unless
+[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
 [Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
-[If]: https://pkg.go.dev/github.com/kberov/gledki#If
-[IfElse]: https://pkg.go.dev/github.com/kberov/gledki#IfElse
-[Unless]: https://pkg.go.dev/github.com/kberov/gledki#Unless
 [go/parser.ParseExpr]: https://pkg.go.dev/go/parser#ParseExpr
 [Gledki.FtExec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.FtExec
-[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
-[CacheTemplates]: https://pkg.go.dev/github.com/kberov/gledki#CacheTemplates
+[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
 [StashFunc1]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc1
@@ -807,3 +859,6 @@ func escape(_ gledki.Stash, value string) string {
 	return html.EscapeString(value)
 }
 ```
+} is U+007D RIGHT CURLY BRACKET.
+See [Unicode charts](https://www.unicode.org/Public/18.0.0/charts/) and
+[Strings, bytes, runes and characters in Go](https://go.dev/blog/strings).
