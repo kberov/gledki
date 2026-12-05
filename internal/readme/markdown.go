@@ -338,3 +338,27 @@ func exampleHeading(name string) string {
 	}
 	return heading
 }
+
+// splitAfterSection splits the Markdown `md` after the section with the `##`
+// heading `title`: `head` ends with that section, and `tail` begins with the
+// next `##` heading (it is empty, when the section is the last one). It is an
+// error, when there is no such section.
+func splitAfterSection(md, title string) (head, tail string, err error) {
+	heading := "## " + title + "\n"
+	start := -1
+	if strings.HasPrefix(md, heading) {
+		start = 0
+	} else if i := strings.Index(md, "\n"+heading); i >= 0 {
+		start = i + 1
+	}
+	if start < 0 {
+		return "", "", fmt.Errorf("no section %q", title)
+	}
+	from := start + len(heading)
+	next := strings.Index(md[from:], "\n## ")
+	if next < 0 {
+		return md, "", nil
+	}
+	cut := from + next + 1
+	return md[:cut], md[cut:], nil
+}

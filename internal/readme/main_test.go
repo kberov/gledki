@@ -8,6 +8,10 @@ import (
 	"testing"
 )
 
+// speedText is internal/readme/speed.md in [newRoot]. It is a value in the
+// stash, so its tag is not executed.
+const speedText = "## Speed\n\nby hand ${not executed}\n"
+
 // newRoot copies testdata/demo into a temporary directory and writes the
 // template internal/readme/README.md in it.
 func newRoot(t *testing.T) string {
@@ -20,8 +24,11 @@ func newRoot(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := "${# Made into README.md by make readme.}\n# Demo\n\n${doc}\n## Examples\n\n${examples}\n## Speed\n\nby hand\n"
+	tmpl := "${# Made into README.md by make readme.}\n# Demo\n\n${overview}${speed}\n${doc}\n## Examples\n\n${examples}\n"
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(tmpl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "speed.md"), []byte(speedText), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -41,8 +48,12 @@ func TestRender(t *testing.T) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if !strings.HasSuffix(got, "## Speed\n\nby hand\n") {
-		t.Errorf("does not end with the Speed section:\n%s", got)
+	features, speed, details := strings.Index(got, "## Features\n"), strings.Index(got, "\n"+speedText+"\n"), strings.Index(got, "## Details\n")
+	if features < 0 || speed < features || details < speed {
+		t.Errorf("the Speed section is not between Features and Details:\n%s", got)
+	}
+	if strings.Contains(got, "\n\n\n") {
+		t.Errorf("two empty lines in:\n%s", got)
 	}
 	if strings.Contains(got, "Made into README.md") {
 		t.Errorf("the comment is in:\n%s", got)
@@ -82,5 +93,15 @@ func TestRunCheck(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(readme); !bytes.Equal(got, changed) {
 		t.Fatal("the check changed README.md")
+	}
+}
+
+func TestRenderNoSpeedFile(t *testing.T) {
+	root := newRoot(t)
+	if err := os.Remove(filepath.Join(root, "internal", "readme", "speed.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := render(root); err == nil || !strings.Contains(err.Error(), "speed.md") {
+		t.Fatalf("err = %v, want one with speed.md", err)
 	}
 }
