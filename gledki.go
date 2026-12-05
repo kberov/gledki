@@ -79,8 +79,8 @@ See the tests and sample templates for usage examples.
     execution with its own stash.
   - The template files can be loaded at once by [New] (loadFiles) or as needed.
   - Names in any language, as in Go: ${потребител.Име}.
-  - Todo: components (ставки, stavki) to produce output via higher-order
-    functions, returning [TagFunc] from within our Go code.
+  - Todo: a package of ready components (ставки, stavki): higher-order
+    functions, which return a [TagFunc] (see Two ways of use).
 
 # Two ways of use
 
@@ -88,9 +88,12 @@ TagFuncs made in Go (stavki). The program decides everything in Go and puts in
 the stash values and functions of type [TagFunc]: the ones, which [If],
 [IfElse], [Unless] and [Set] return, and the ones, which its own functions of
 higher order return. The template has only tags and knows nothing about the
-logic, and [Gledki.Exec] only writes the values in place of the tags. This is
-the fastest way and it separates the logic from the output completely, but
-everything is prepared in Go before the execution. See the example TagFuncs.
+logic, and [Gledki.Exec] only writes the values in place of the tags. Executing
+such a template is the fastest, because it has only tags (see the page with
+TagFuncs in the section Speed in README.md), and it separates the logic from
+the output completely. But everything is prepared in Go before the execution,
+and If, IfElse and Unless make a new TagFunc for a non-empty string, a []byte
+or a number each time they are called. See the example TagFuncs.
 
 Calls in the templates. The template calls the builtins and the functions of
 the user (see Calls and Functions of the user). The logic is still in Go, but
