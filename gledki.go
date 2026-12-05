@@ -42,11 +42,8 @@ See the tests and sample templates for usage examples.
   - Strict separation of concerns. No templates intermingled with ifs and
     elses. No hard-to-read template files. Programming stays in Go. Templates
     only call functions, written in Go.
-  - Use it as fasttemplate: put values and [TagFunc]s under keys in the stash
-    and call [Gledki.Exec]. This is the fastest way.
-  - Call builtins and functions of the user from the templates. This is the
-    most convenient way, and still two to five times faster than
-    [text/template].
+  - Two ways of use: TagFuncs made in Go, and calls in the templates (see Two
+    ways of use).
   - Templates are compiled on first use. Calls are written in a very small
     subset of Go syntax (names, literals and calls), parsed once with
     [go/parser.ParseExpr] when the template is compiled. Compiled templates are
@@ -84,6 +81,25 @@ See the tests and sample templates for usage examples.
   - Names in any language, as in Go: ${потребител.Име}.
   - Todo: components (ставки, stavki) to produce output via higher-order
     functions, returning [TagFunc] from within our Go code.
+
+# Two ways of use
+
+TagFuncs made in Go (stavki). The program decides everything in Go and puts in
+the stash values and functions of type [TagFunc]: the ones, which [If],
+[IfElse], [Unless] and [Set] return, and the ones, which its own functions of
+higher order return. The template has only tags and knows nothing about the
+logic, and [Gledki.Exec] only writes the values in place of the tags. This is
+the fastest way and it separates the logic from the output completely, but
+everything is prepared in Go before the execution. See the example TagFuncs.
+
+Calls in the templates. The template calls the builtins and the functions of
+the user (see Calls and Functions of the user). The logic is still in Go, but
+the template chooses what to call and when. This is more convenient, and still
+two to five times faster than [text/template].
+
+Both ways can be used in one template. A stash key, equal to the content of a
+tag, wins over a call (see Calls). For the difference between the Go function
+If and the builtin If in a template see How a call runs.
 
 # Terms
 
