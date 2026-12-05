@@ -200,8 +200,8 @@ func runUnless(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 	return writeValue(w, c.text, args[1])
 }
 
-// Set writes v under key in the stash s and returns a [TagFunc], which writes
-// nothing. It panics, when s is nil. In Go, gledki.Set(stash, "key", v) is the
+// Set writes v under key in the stash s and returns a [TagFunc] that writes
+// nothing. It panics when s is nil. In Go, gledki.Set(stash, "key", v) is the
 // same as stash["key"] = v. In a template it is the builtin Set:
 // ${Set(`key`, value)}; the tags after it and the templates executed with Exec
 // after it see the value, and a call as the value is kept (see How a call runs

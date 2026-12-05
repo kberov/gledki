@@ -352,7 +352,7 @@ func splitAfterSection(md, title string) (head, tail string, err error) {
 		start = i + 1
 	}
 	if start < 0 {
-		return "", "", fmt.Errorf("no section %q", title)
+		return "", "", fmt.Errorf("the package documentation has no section %q", title)
 	}
 	from := start + len(heading)
 	next := strings.Index(md[from:], "\n## ")

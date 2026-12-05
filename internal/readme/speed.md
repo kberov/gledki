@@ -23,8 +23,8 @@ go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
 
-Neither Gledki nor text/template escapes the values. Escape them in Go, before
-they go into the stash or create your own function `escape`. Example:
+Neither Gledki nor text/template escapes the values. Escape them in Go before
+they go into the stash, or register your own function `Escape`. Example:
 
 ```go
 import (

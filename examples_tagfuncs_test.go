@@ -10,9 +10,9 @@ import (
 
 // TagFuncs made in Go: the program decides everything and puts the results in
 // the stash, and the template has only tags, no calls. If, IfElse and Unless
-// choose when they are called in Go and return a TagFunc, which writes the
+// choose when they are called in Go and return a TagFunc that writes the
 // chosen value. partial is a function of higher order, made by the program
-// (a stavka): it returns a TagFunc, which executes a template file, when its
+// (a stavka): it returns a TagFunc that executes a template file when its
 // tag is written. Its TagFunc is chosen by If, so the file examples/form is
 // executed only when showForm is true.
 func Example_tagFuncs() {
@@ -43,7 +43,7 @@ func Example_tagFuncs() {
 }
 
 // In Go Set writes the value at once, as stash["title"] = "Books" does. The
-// TagFunc, which it returns, writes nothing, so it can stay under a tag in the
+// TagFunc that it returns writes nothing, so it can stay under a tag in the
 // template.
 func ExampleSet_tagFunc() {
 	tpls := newExamples()
