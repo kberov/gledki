@@ -80,15 +80,22 @@ See the tests and sample templates for usage examples.
   - The template files can be loaded all at once by [New], when its parameter
     loadFiles is true, or each one when it is needed.
   - Names in any language, as in Go: ${потребител.Име}.
-  - TODO: a package of ready components (ставки, stavki): higher-order
-    functions that return a [TagFunc] (see Two ways of use).
+  - Ready components in the package [github.com/kberov/gledki/stavki]: the
+    HTML tags, If, IfElse, Unless and Set, which return a [TagFunc] and can
+    be used also with fasttemplate alone. stavki can also be used without any
+    template: [stavki.WriteValue] writes a component or any other value
+    directly to an [io.Writer], such as the http.ResponseWriter of net/http
+    (over HTTP/1 and HTTP/2 alike), and [stavki.ToHTML] returns its HTML as
+    a string.
 
 # Two ways of use
 
-TagFuncs made in Go (stavki). The program decides everything in Go and puts in
-the stash values and functions of type [TagFunc]: the ones that [If],
-[IfElse], [Unless] and [Set] return, and the ones that its own functions of
-higher order return. The template has only tags and knows nothing about the
+TagFuncs made in Go (with [github.com/kberov/gledki/stavki]). The program
+decides everything in Go and puts in the stash values and functions of type
+[TagFunc]: the ones that the HTML tags of stavki and [stavki.If],
+[stavki.IfElse], [stavki.Unless] and [stavki.Set] return ([If], [IfElse],
+[Unless] and [Set] of Gledki are their wrappers), and the ones that its own
+functions of higher order return. The template has only tags and knows nothing about the
 logic, and [Gledki.Exec] only writes the values in place of the tags. Executing
 such a template is the fastest, because it has only tags (see the page with
 TagFuncs in the section Speed in README.md), and it separates the logic from
