@@ -250,16 +250,14 @@ placeholder and is logged as a warning. When the template is executed, the
 stash wins: if it has a key equal to the tag content, its value is written to
 the output, and no call is invoked.
 
-Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
-siblings execute the compiled text with fasttemplate and know nothing about
-them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
-tag, so such a call is a compile error. To write a delimiter, use an escape
-sequence in a double-quoted string: "\\x7d" is "}" (U+007D RIGHT CURLY
-BRACKET), so `${ If(true, "\x7d") }` writes "}", and "\\x24\\x7b" is "${". In a
-string in backticks there are no escapes. See [Unicode charts] and
-[Strings in Go]. Nested Exec calls are limited by [Gledki.IncludeLimit]; a
-[TagFunc] in the stash that calls [Gledki.Exec] itself starts the count
-again.
+Only [Gledki.Exec] (and [Gledki.Execute]) run calls. An end delimiter inside a
+literal (`${IfElse(a, "}", "x")}`) ends the tag, so such a call is a compile
+error. To write a delimiter, use an escape sequence in a double-quoted string:
+"\\x7d" is "}" (U+007D RIGHT CURLY BRACKET), so `${ If(true, "\x7d") }` writes
+"}", and "\\x24\\x7b" is "${". In a string in backticks there are no escapes. See
+[Unicode charts] and [Strings in Go]. Nested Exec calls are limited by
+[Gledki.IncludeLimit]; a [TagFunc] in the stash that calls [Gledki.Exec] itself
+starts the count again.
 
 ## Values
 
@@ -280,8 +278,7 @@ a string in the stash:
 	stash["price"] = strconv.FormatFloat(price, 'f', 2, 64) // 2.50
 
 A number is made a text every time it is written, so when the same number is
-written many times, a string is cheaper. [Gledki.FtExec] and its siblings
-execute with fasttemplate, which panics with a number.
+written many times, a string is cheaper.
 
 ## Dot notation
 
@@ -297,9 +294,7 @@ fields, and a call can take them as arguments:
 	stash := gledki.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
 
 Then \<b>${user.FirstName}\</b> writes \<b>Ana\</b>, and
-${If(user.Enabled, user.FirstName)} writes Ana. Only [Gledki.Exec] (and
-[Gledki.Execute]) use fields. For [Gledki.FtExec] and its siblings
-user.FirstName is only a key.
+${If(user.Enabled, user.FirstName)} writes Ana.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
 with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
@@ -509,7 +504,7 @@ before any template is compiled:
 
 	// selected returns "selected", when the value of `key` in the stash is `want`.
 	func selected(s gledki.Stash, key, want string) string {
-		if fmt.Sprint(s[key]) == want {
+		if s[key].(string) == want {
 			return "selected"
 		}
 		return ""
@@ -579,7 +574,6 @@ stash must not be shared by executions that run at the same time (see
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
-[Gledki.FtExec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.FtExec
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0

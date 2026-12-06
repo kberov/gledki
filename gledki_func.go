@@ -6,6 +6,8 @@ import (
 	"io"
 	"reflect"
 	"sync/atomic"
+
+	"github.com/kberov/gledki/stavki"
 )
 
 // Function is a Go function, made ready to be called from templates by one
@@ -90,10 +92,10 @@ func StashFunc2[A, B, R any](f func(Stash, A, B) R) Function {
 }
 
 // writeResult writes the result `r` of a function of the user like
-// [writeValue], but without putting a string or a []byte in an `any` first:
-// that would be an allocation for every call. Only a result of another type
-// goes to writeValue (a nil `any` writes nothing, an integer or a float is
-// written; any other type panics).
+// [stavki.WriteValue], but without putting a string or a []byte in an `any`
+// first: that would be an allocation for every call. Only a result of another
+// type goes to stavki.WriteValue (a nil `any` writes nothing, an integer or a
+// float is written; any other type panics).
 func writeResult[R any](w io.Writer, tag string, r R) (int, error) {
 	switch v := any(r).(type) {
 	case string:
@@ -103,5 +105,5 @@ func writeResult[R any](w io.Writer, tag string, r R) (int, error) {
 	case TagFunc:
 		return v(w, tag)
 	}
-	return writeValue(w, tag, any(r))
+	return stavki.WriteValue(w, tag, any(r))
 }

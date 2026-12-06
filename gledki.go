@@ -202,16 +202,14 @@ placeholder and is logged as a warning. When the template is executed, the
 stash wins: if it has a key equal to the tag content, its value is written to
 the output, and no call is invoked.
 
-Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
-siblings execute the compiled text with fasttemplate and know nothing about
-them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
-tag, so such a call is a compile error. To write a delimiter, use an escape
-sequence in a double-quoted string: "\x7d" is "}" (U+007D RIGHT CURLY
-BRACKET), so `${ If(true, "\x7d") }` writes "}", and "\x24\x7b" is "${". In a
-string in backticks there are no escapes. See [Unicode charts] and
-[Strings in Go]. Nested Exec calls are limited by [Gledki.IncludeLimit]; a
-[TagFunc] in the stash that calls [Gledki.Exec] itself starts the count
-again.
+Only [Gledki.Exec] (and [Gledki.Execute]) run calls. An end delimiter inside a
+literal (`${IfElse(a, "}", "x")}`) ends the tag, so such a call is a compile
+error. To write a delimiter, use an escape sequence in a double-quoted string:
+"\x7d" is "}" (U+007D RIGHT CURLY BRACKET), so `${ If(true, "\x7d") }` writes
+"}", and "\x24\x7b" is "${". In a string in backticks there are no escapes. See
+[Unicode charts] and [Strings in Go]. Nested Exec calls are limited by
+[Gledki.IncludeLimit]; a [TagFunc] in the stash that calls [Gledki.Exec] itself
+starts the count again.
 
 # Values
 
@@ -232,8 +230,7 @@ a string in the stash:
 	stash["price"] = strconv.FormatFloat(price, 'f', 2, 64) // 2.50
 
 A number is made a text every time it is written, so when the same number is
-written many times, a string is cheaper. [Gledki.FtExec] and its siblings
-execute with fasttemplate, which panics with a number.
+written many times, a string is cheaper.
 
 # Dot notation
 
@@ -249,9 +246,7 @@ fields, and a call can take them as arguments:
 	stash := gledki.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
 
 Then <b>${user.FirstName}</b> writes <b>Ana</b>, and
-${If(user.Enabled, user.FirstName)} writes Ana. Only [Gledki.Exec] (and
-[Gledki.Execute]) use fields. For [Gledki.FtExec] and its siblings
-user.FirstName is only a key.
+${If(user.Enabled, user.FirstName)} writes Ana.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
 with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
@@ -523,20 +518,28 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kberov/gledki/stavki"
 	"github.com/labstack/gommon/log"
-	"github.com/valyala/fasttemplate"
 )
 
 /*
-TagFunc is an alias for [fasttemplate.TagFunc].
-TagFunc can be used as a substitution value in the map passed to Execute*.
-Execute* functions pass tag (placeholder) name in 'tag' argument.
+TagFunc is an alias for [stavki.TagFunc]. It is a value in the stash, which
+writes itself when the template is executed. [Gledki.Exec] passes it the name
+of the tag in the argument `tag`. The parts of
+[github.com/kberov/gledki/stavki] (HTML tags, [stavki.If] and the others) are
+TagFuncs, so they can be put in the stash as they are.
 
 TagFunc must be safe to call from concurrently running goroutines.
 
 TagFunc must write contents to w and return the number of bytes written.
+
+Until v0.7.16 TagFunc was [fasttemplate.TagFunc]; now it is not. What follows
+from this:
+  - A fasttemplate.TagFunc in the stash panics in Exec, as a value of an
+    unknown type. Convert it: stavki.TagFunc(f).
+  - The error messages say stavki.TagFunc instead of fasttemplate.TagFunc.
 */
-type TagFunc = fasttemplate.TagFunc
+type TagFunc = stavki.TagFunc
 
 // filesMap keeps the content of files by their full path (full path => file
 // content). One [Gledki] instance is often used by many goroutines at the same
@@ -570,8 +573,7 @@ func (f *filesMap) store(path, text string) {
 //   - []byte - the fastest value type;
 //   - string - convenient value type;
 //   - TagFunc - flexible value type;
-//   - an integer or a float - not in [Gledki.FtExec] and its siblings, which
-//     execute with fasttemplate (see Values in the package documentation).
+//   - an integer or a float (see Values in the package documentation).
 type Stash = map[string]any
 
 // Gledki manages files and data for fasttemplate.
@@ -674,8 +676,7 @@ func Must(roots []string, ext string, tags [2]string, loadFiles bool) *Gledki {
 /*
 Compile makes the compiled text of the template file `path` and returns it
 or an error (see Terms in the package documentation). The compiled text can
-be used by any of the methods [Gledki.FtExec], [Gledki.FtExecStd],
-[Gledki.FtExecString] or [Gledki.FtExecStringStd]. This means:
+be executed with [Gledki.Exec]. This means:
   - The template text is read from the template file using [Gledki.LoadFile].
   - If the template text contains `${wrapper some/file}`, the template text of
     the wrapper file is wrapped around it: the template text is put in place of
@@ -887,8 +888,6 @@ func (t *Gledki) storeCompiled(fullPath, text string) {
 	}
 }
 
-var ftExec = fasttemplate.Execute
-
 // Execute takes the compiled template of the template file `path` (making it
 // first, if needed – see [Gledki.Compile]) and executes its parsed template
 // with the values from [Gledki.Stash] and clears Gledki.Stash afterwards.
@@ -903,58 +902,6 @@ var ftExec = fasttemplate.Execute
 func (t *Gledki) Execute(w io.Writer, path string) (int64, error) {
 	defer clear(t.Stash)
 	return t.Exec(w, path, t.Stash)
-}
-
-// FtExec replaces the placeholders in `tmpl` with the values from `data` and
-// writes the result directly to `w`. It is a wrapper of [fasttemplate.Execute],
-// which uses the [Gledki.Tags] of this instance. Placeholders, which have no
-// value in `data`, are replaced with nothing, like in [Gledki.FtExecString].
-//
-// Use it instead of FtExecString when the result goes to an [io.Writer]
-// anyway (for example in a [TagFunc]): FtExecString first builds the whole
-// result as a new string, which then has to be copied to the writer. FtExec
-// does neither. Also, if a [TagFunc] in `data` returns an error, FtExec
-// returns it, while FtExecString panics.
-//
-// Unlike [Gledki.Execute], FtExec does not compile a file and does not use or
-// clear [Gledki.Stash]: it works only with the passed `tmpl` and `data`. So it
-// is safe to use from many goroutines at the same time, each with its own
-// `data`.
-//
-// Deprecated: FtExec and its siblings execute the text with fasttemplate, so
-// they know nothing about calls, dot notation and numbers. When a value cannot
-// be written, their panic shows the whole value, also the secret fields of a
-// struct. They will be removed in a later version. Use [Gledki.Exec].
-func (t *Gledki) FtExec(tmpl string, w io.Writer, data Stash) (int64, error) {
-	return ftExec(tmpl, t.Tags[0], t.Tags[1], w, data)
-}
-
-// FtExecStd is a wrapper around [fasttemplate.ExecuteStd]. Useful for preparing
-// partial templates which will be later included in the main template, because
-// it keeps unknown placeholders untouched.
-//
-// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
-func (t *Gledki) FtExecStd(tmpl string, w io.Writer, data Stash) (int64, error) {
-	return fasttemplate.ExecuteStd(tmpl, t.Tags[0], t.Tags[1], w, data)
-}
-
-// FtExecString is a wrapper of [fasttemplate.ExecuteString]. Useful for
-// preparing partial templates which will be later included in the main
-// template. It does not keep unknown tags.
-//
-// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
-func (t *Gledki) FtExecString(template string, data Stash) string {
-	return fasttemplate.ExecuteString(template, t.Tags[0], t.Tags[1], data)
-}
-
-// FtExecStringStd is a wrapper for [fasttemplate.ExecuteStringStd]. Useful for
-// preparing partial templates which will be later included in the main
-// template, because it keeps unknown placeholders untouched. It can be used
-// as a drop-in replacement for strings.Replacer.
-//
-// Deprecated: See [Gledki.FtExec]. Use [Gledki.Exec].
-func (t *Gledki) FtExecStringStd(template string, data Stash) string {
-	return fasttemplate.ExecuteStringStd(template, t.Tags[0], t.Tags[1], data)
 }
 
 // loadFiles walks the paths in [Gledki.Roots] and loads each template file

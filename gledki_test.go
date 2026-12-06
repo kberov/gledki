@@ -147,16 +147,13 @@ func TestExecute(t *testing.T) {
 func otherBooks(tpls *Gledki) TagFunc {
 	setVerboseLoggerOnce()
 	return TagFunc(func(w io.Writer, _ string) (int, error) {
-		// for more complex file, containing wrapper and include directives, you
-		// must use tpls.Compile("path/to/file")
-		template := tpls.MustLoadFile("partials/_book_item")
 		booksBB := bytes.NewBuffer([]byte(""))
 		booksFromDataBase := []map[string]any{
 			{"book_title": "Лечителката и рунтавата ѝ… котка", "book_author": "Контадин Кременски"},
 			{"book_title": "На пост", "book_author": "Николай Фенерски"},
 		}
 		for _, book := range booksFromDataBase {
-			if _, err := tpls.FtExecStd(template, booksBB, book); err != nil {
+			if _, err := tpls.Exec(booksBB, "partials/_book_item", book); err != nil {
 				return 0, fmt.Errorf("Problem rendering partial template `_book_item` in 'other_books' TagFunc: %s", err.Error())
 			}
 		}
@@ -302,16 +299,6 @@ func TestIncludeLimitNoPanic(t *testing.T) {
 
 	if !strings.Contains(outstr, "4 4") {
 		t.Errorf("output does not contain expected value 4 4")
-	}
-}
-
-func TestFtExecString(t *testing.T) {
-	setVerboseLoggerOnce()
-	tpls, _ := New(includePaths, filesExt, tagsPair, false)
-	partial := `<div class="pager">${prev}${next}</div>`
-	out := tpls.FtExecString(partial, Stash{`prev`: `previous`})
-	if strings.Contains(out, "next") {
-		t.Error("String should not contain unused placeholder 'next'!")
 	}
 }
 
@@ -470,39 +457,6 @@ func TestToFullPathRemembers(t *testing.T) {
 	}
 	if got := tpls.toFullPath("nocache"); got != "nocache"+filesExt {
 		t.Fatalf("no cache, removed: want %q, got %q", "nocache"+filesExt, got)
-	}
-}
-
-func TestFtExec(t *testing.T) {
-	tpls, err := New(includePaths, filesExt, tagsPair, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	partial := `<div class="pager">${prev}${next}</div>`
-	var buf bytes.Buffer
-	n, err := tpls.FtExec(partial, &buf, Stash{`prev`: `previous`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `<div class="pager">previous</div>`
-	if buf.String() != want {
-		t.Errorf("want %q, got %q", want, buf.String())
-	}
-	if n != int64(len(want)) {
-		t.Errorf("want %d bytes written, got %d", len(want), n)
-	}
-	// The result is the same as from FtExecString.
-	if s := tpls.FtExecString(partial, Stash{`prev`: `previous`}); s != want {
-		t.Errorf("FtExecString: want %q, got %q", want, s)
-	}
-
-	// An error from a TagFunc in the stash is returned, not a panic.
-	failing := errors.New("failing TagFunc")
-	_, err = tpls.FtExec(partial, &buf, Stash{
-		`prev`: TagFunc(func(io.Writer, string) (int, error) { return 0, failing }),
-	})
-	if !errors.Is(err, failing) {
-		t.Errorf("want error %v, got %v", failing, err)
 	}
 }
 

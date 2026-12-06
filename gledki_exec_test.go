@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kberov/gledki/stavki"
 )
 
 // TestExecUsesPassedStash checks that Exec uses only the passed stash and
@@ -123,5 +125,28 @@ func TestExecAllocs(t *testing.T) {
 				t.Errorf("%s allocates %v times, want %v", c.page, got, c.want)
 			}
 		})
+	}
+}
+
+// TestStavkiTagInStash checks that a part of stavki in the stash is written by
+// Exec and Execute.
+func TestStavkiTagInStash(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"page.htm": "${x}"})
+	tpls := newIn(t, root, tagsPair)
+	var out strings.Builder
+	if _, err := tpls.Exec(&out, "page", Stash{"x": stavki.Div(nil, "a")}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "<div>a</div>" {
+		t.Errorf("Exec: got %q", out.String())
+	}
+	out.Reset()
+	tpls.Stash = Stash{"x": stavki.Div(nil, "a")}
+	if _, err := tpls.Execute(&out, "page"); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "<div>a</div>" {
+		t.Errorf("Execute: got %q", out.String())
 	}
 }

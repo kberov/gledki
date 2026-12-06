@@ -2,6 +2,7 @@ package gledki
 
 import (
 	"io"
+	"maps"
 	"strings"
 	"testing"
 	texttemplate "text/template"
@@ -35,6 +36,15 @@ var compareTagFunc TagFunc = func(w io.Writer, _ string) (int, error) {
 }
 
 var compareTagText = []byte("value")
+
+// ftCompareStash is [compareStash] for fasttemplate: [compareTagFunc] is
+// converted to [fasttemplate.TagFunc], because fasttemplate does not know the
+// TagFunc of stavki and panics with it.
+var ftCompareStash = func() map[string]any {
+	s := maps.Clone(compareStash)
+	s["f"] = fasttemplate.TagFunc(compareTagFunc)
+	return s
+}()
 
 // compareUser is the struct, whose fields the page Fields writes and the page
 // FieldIfElse passes to IfElse.
@@ -124,7 +134,7 @@ var compareEngines = []compareEngine{
 			tb.Fatal(err)
 		}
 		return func(w io.Writer) error {
-			_, err := t.Execute(w, compareStash)
+			_, err := t.Execute(w, ftCompareStash)
 			return err
 		}
 	}},

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/kberov/gledki/stavki"
 )
 
 // field is a dotted name, for example user.FirstName: the field FirstName of
@@ -138,13 +140,13 @@ func (f *field) write(w io.Writer, stash Stash) (int, error) {
 }
 
 // writerOf returns how to write a field of the type `typ`. The output is the
-// same as of [writeValue], but a string, a []byte and a number are not put in
-// an `any` first: from a pointer to a struct that would be an allocation every
-// time (see also [writeResult]).
+// same as of [stavki.WriteValue], but a string, a []byte and a number are not
+// put in an `any` first: from a pointer to a struct that would be an
+// allocation every time (see also [writeResult]).
 //
 // The types are compared, not their kinds, so a named type, such as
-// `type Cents int64`, is left to writeValue, which panics. So are all other
-// types. The value of a field of type any is known only when it is written.
+// `type Cents int64`, is left to stavki.WriteValue, which panics. So are all
+// other types. The value of a field of type any is known only when it is written.
 func writerOf(typ reflect.Type) fieldWriter {
 	switch typ {
 	case reflect.TypeFor[string]():
@@ -174,7 +176,7 @@ func writeBytesField(w io.Writer, _ string, v reflect.Value) (int, error) {
 }
 
 // writeIntField is the [fieldWriter] for the signed integers. It, and those
-// for the other numbers, must write the same text as [formatNumber].
+// for the other numbers, must write the same text as [stavki.FormatNumber].
 func writeIntField(w io.Writer, _ string, v reflect.Value) (int, error) {
 	return io.WriteString(w, strconv.FormatInt(v.Int(), 10))
 }
@@ -190,10 +192,10 @@ func writeFloatField(w io.Writer, _ string, v reflect.Value) (int, error) {
 	return io.WriteString(w, strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits()))
 }
 
-// writeOtherField is the [fieldWriter] for all other types. [writeValue]
+// writeOtherField is the [fieldWriter] for all other types. [stavki.WriteValue]
 // writes the value or panics.
 func writeOtherField(w io.Writer, tag string, v reflect.Value) (int, error) {
-	return writeValue(w, tag, v.Interface())
+	return stavki.WriteValue(w, tag, v.Interface())
 }
 
 // boolType is the type of the fields, which [field.value] returns directly.
