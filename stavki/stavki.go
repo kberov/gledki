@@ -15,6 +15,13 @@ The parts can be used with [github.com/kberov/gledki], which recognizes a
 package itself depends only on [github.com/valyala/bytebufferpool] (for
 [ToHTML]); it imports neither Gledki nor fasttemplate.
 
+# Escaping
+
+stavki does not escape: the strings in the contents of a tag and the values of
+its attributes are written as they are, so they can be ready HTML. Pass the
+data of the user through [Escape] first, both for the contents and for the
+values of attributes.
+
 # With fasttemplate alone
 
 [TagFunc] has the same signature as fasttemplate.TagFunc, but it is a type of
@@ -125,17 +132,17 @@ func FormatNumber(v any) (text string, ok bool) {
 }
 
 // ToHTML executes the [TagFunc] `tf`, collects what it writes in a
-// [bytebufferpool.ByteBuffer] and returns it as a string. It panics, when
-// writing to the buffer fails. ToHTML is useful for building a chunk of HTML
-// as a string right now. As a value of a tag, better put the TagFunc itself in
-// the data: it is executed only when the template is, and writes directly to
-// its writer. tf gets the tag html_chunk; it shows in a panic of [WriteValue]
-// and matters only to a TagFunc, which uses its tag.
+// [bytebufferpool.ByteBuffer] and returns it as a string. It panics, when tf
+// (or a TagFunc nested in it) returns an error. ToHTML is useful for building
+// a chunk of HTML as a string right now. As a value of a tag, better put the
+// TagFunc itself in the data: it is executed only when the template is, and
+// writes directly to its writer. tf gets the tag html_chunk; it shows in a
+// panic of [WriteValue] and matters only to a TagFunc, which uses its tag.
 func ToHTML(tf TagFunc) string {
 	out := bytebufferpool.Get()
 	defer bytebufferpool.Put(out)
 	if _, err := tf(out, `html_chunk`); err != nil {
-		panic(`Writing to bytebufferpool failed: ` + err.Error())
+		panic(`ToHTML: ` + err.Error())
 	}
 	return out.String()
 }

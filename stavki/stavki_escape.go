@@ -11,11 +11,14 @@ import (
 // []byte; any other type, also a [TagFunc] or a number, panics.
 //
 // stavki does not escape by itself: a string or a []byte as the content of a
-// tag is written as it is, so it can be ready HTML. Pass the data of the user
-// (names, messages, anything that comes from outside) through Escape, before
-// it becomes the content of a tag:
+// tag, and the value of an attribute in [Attrs], are written as they are, so
+// they can be ready HTML. Pass the data of the user (names, messages,
+// anything that comes from outside) through Escape, before it becomes the
+// content of a tag or the value of an attribute. Escape escapes the quotes
+// too, so its result is safe between the double quotes of an attribute:
 //
 //	Div(nil, Escape(user.FirstName, " ", user.LastName))
+//	Img(Attrs{Alt: Escape(user.FirstName)})
 func Escape(parts ...any) string {
 	if len(parts) == 1 {
 		return escapeOne(parts[0])

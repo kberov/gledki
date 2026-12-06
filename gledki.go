@@ -26,6 +26,9 @@ goroutines using it. So one Gledki instance can be used by many goroutines at
 the same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
 [Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
 argument, as Exec does now, and Gledki.Stash, MergeStash and Exec are removed.
+FtExec, FtExecStd, FtExecString and FtExecStringStd were removed after
+v0.7.16: use Exec, or execute the text with fasttemplate.ExecuteFunc and write
+each value with [stavki.WriteValue] (see [TagFunc]).
 
 See the tests and sample templates for usage examples.
 
@@ -541,10 +544,14 @@ TagFunc must be safe to call from concurrently running goroutines.
 
 TagFunc must write contents to w and return the number of bytes written.
 
-Until v0.7.16 TagFunc was [fasttemplate.TagFunc]; now it is not. What follows
-from this:
+Up to and including v0.7.16 TagFunc was [fasttemplate.TagFunc]; now it is
+not. What follows from this:
   - A fasttemplate.TagFunc in the stash panics in Exec, as a value of an
     unknown type. Convert it: stavki.TagFunc(f).
+  - fasttemplate.Execute with a stash, which has a TagFunc (also one returned
+    by [If] and the others), does not recognize it and panics. Execute such a
+    tash with fasttemplate.ExecuteFunc and write each value with
+    [stavki.WriteValue].
   - The error messages say stavki.TagFunc instead of fasttemplate.TagFunc.
 */
 type TagFunc = stavki.TagFunc

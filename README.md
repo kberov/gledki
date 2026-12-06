@@ -27,6 +27,9 @@ goroutines using it. So one Gledki instance can be used by many goroutines at
 the same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
 [Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
 argument, as Exec does now, and Gledki.Stash, MergeStash and Exec are removed.
+FtExec, FtExecStd, FtExecString and FtExecStringStd were removed after
+v0.7.16: use Exec, or execute the text with fasttemplate.ExecuteFunc and write
+each value with [stavki.WriteValue] (see [TagFunc]).
 
 See the tests and sample templates for usage examples.
 
@@ -575,6 +578,7 @@ stash must not be shared by executions that run at the same time (see
 [Gledki.Stash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Stash
 [Gledki.MergeStash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.MergeStash
 [Gledki.Execute]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Execute
+[stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [text/template]: https://pkg.go.dev/text/template
 [go/parser.ParseExpr]: https://pkg.go.dev/go/parser#ParseExpr
 [CacheTemplates]: https://pkg.go.dev/github.com/kberov/gledki#CacheTemplates
@@ -587,7 +591,6 @@ stash must not be shared by executions that run at the same time (see
 [Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
 [New]: https://pkg.go.dev/github.com/kberov/gledki#New
 [github.com/kberov/gledki/stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki
-[stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [io.Writer]: https://pkg.go.dev/io#Writer
 [stavki.ToHTML]: https://pkg.go.dev/github.com/kberov/gledki/stavki#ToHTML
 [examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples

@@ -2,6 +2,7 @@ package stavki_test
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,13 +12,17 @@ import (
 	. "github.com/kberov/gledki/stavki"
 )
 
-// Escape the data of the user, before it becomes the content of a tag.
-// Otherwise the browser would run the script.
+// Escape the data of the user, before it becomes the content of a tag or the
+// value of an attribute. Otherwise the browser would run the script, and the
+// quote in the name would end the value of alt and add onmouseover to the tag.
 func ExampleEscape() {
 	comment := `<script>alert("x")</script> & co`
 	fmt.Println(ToHTML(Div(nil, Escape(comment))))
+	name := `Ana" onmouseover="alert(1)`
+	fmt.Println(ToHTML(Img(Attrs{Alt: Escape(name)})))
 	// Output:
 	// <div>&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; &amp; co</div>
+	// <img alt="Ana&#34; onmouseover=&#34;alert(1)" />
 }
 
 // invoice is a row of a list of invoices.
@@ -126,7 +131,9 @@ func Example_responseWriter() {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(`Content-Type`, `text/html; charset=utf-8`)
 		if _, err := WriteValue(w, `page`, page); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			// The status and a part of the page are already sent, so the
+			// error can only be logged.
+			log.Printf("writing the page: %v", err)
 		}
 	})
 

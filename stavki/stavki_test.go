@@ -1,6 +1,7 @@
 package stavki
 
 import (
+	"errors"
 	"go/parser"
 	"go/token"
 	"io"
@@ -171,6 +172,15 @@ func TestWriteValuePanicHidesValue(t *testing.T) {
 func TestToHTML(t *testing.T) {
 	if got := ToHTML(writeTag); got != "html_chunk" {
 		t.Errorf("got %q, want %q", got, "html_chunk")
+	}
+}
+
+// TestToHTMLPanicsWithTheError checks that [ToHTML] panics with the error,
+// which the TagFunc returns, and does not blame the buffer for it.
+func TestToHTMLPanicsWithTheError(t *testing.T) {
+	failing := TagFunc(func(io.Writer, string) (int, error) { return 0, errors.New("db down") })
+	if msg := panicMessage(func() { ToHTML(Div(nil, failing)) }); msg != "ToHTML: db down" {
+		t.Errorf("got %q, want %q", msg, "ToHTML: db down")
 	}
 }
 

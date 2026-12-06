@@ -17,7 +17,11 @@ const (
 	HxGet = `hx-get`
 )
 
-// Attrs represents a map of html [Tag] attributes.
+// Attrs represents a map of html [Tag] attributes. The values are written as
+// they are, between double quotes. Pass the data of the user through [Escape]
+// before it becomes the value of an attribute, as before it becomes the
+// content of a tag: otherwise a value with a quote can add its own attributes
+// (onmouseover="…") to the tag.
 type Attrs map[string]string
 
 var (
