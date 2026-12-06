@@ -20,6 +20,14 @@ code` across lines.
 Code:
 
 	${If(a, `b`)}
+
+# Features
+
+It is a demo.
+
+# Details
+
+The details.
 */
 package demo
 

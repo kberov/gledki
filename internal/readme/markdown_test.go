@@ -61,3 +61,35 @@ func TestExamplesMarkdown(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestSplitAfterSection(t *testing.T) {
+	for _, tc := range []struct {
+		name, md, head, tail, err string
+	}{
+		{name: "middle", md: "intro\n## Features\n\na\n## Terms\n\nb\n",
+			head: "intro\n## Features\n\na\n", tail: "## Terms\n\nb\n"},
+		{name: "last", md: "intro\n## Features\n\na\n",
+			head: "intro\n## Features\n\na\n"},
+		{name: "missing", md: "intro\n## Terms\n", err: `no section "Features"`},
+		{name: "whole line", md: "## Features and more\n\nx\n## Features\n\na\n## T\n",
+			head: "## Features and more\n\nx\n## Features\n\na\n", tail: "## T\n"},
+		{name: "code is not a heading", md: "## Features\n\n\t## x\n## T\n",
+			head: "## Features\n\n\t## x\n", tail: "## T\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			head, tail, err := splitAfterSection(tc.md, "Features")
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if head != tc.head || tail != tc.tail {
+				t.Errorf("got %q, %q\nwant %q, %q", head, tail, tc.head, tc.tail)
+			}
+		})
+	}
+}

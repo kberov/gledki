@@ -167,7 +167,7 @@ func init() {
 // value: it writes to the stash, and its TagFunc writes nothing. Its second
 // parameter keeps a call, as x := func() T { … } in Go keeps a closure.
 func setBuiltin() *builtin {
-	b := StashFunc2(set).b
+	b := StashFunc2(Set).b
 	b.result, b.value = nil, nil
 	b.params[1].kept = true
 	return b
@@ -200,10 +200,13 @@ func runUnless(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 	return writeValue(w, c.text, args[1])
 }
 
-// set is the builtin Set: ${Set(`key`, value)} writes `v` under `key` in the
-// stash `s` and writes nothing. The tags after it and the templates executed
-// with Exec after it see the value. It panics, when the stash is nil.
-func set(s Stash, key string, v any) TagFunc {
+// Set writes v under key in the stash s and returns a [TagFunc] that writes
+// nothing. It panics when s is nil. In Go, gledki.Set(stash, "key", v) is the
+// same as stash["key"] = v. In a template it is the builtin Set:
+// ${Set(`key`, value)}; the tags after it and the templates executed with Exec
+// after it see the value, and a call as the value is kept (see How a call runs
+// in the package documentation).
+func Set(s Stash, key string, v any) TagFunc {
 	if s == nil {
 		panic(fmt.Sprintf("Set(%q): the stash is nil", key))
 	}

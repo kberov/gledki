@@ -21,6 +21,10 @@ import (
 // modulePath is the import path of the package, whose README is written.
 const modulePath = "github.com/kberov/gledki"
 
+// speedAfter is the section of the documentation, after which the section
+// Speed (internal/readme/speed.md) comes.
+const speedAfter = "Features"
+
 func main() {
 	root := flag.String("root", ".", "the root of the module")
 	check := flag.Bool("check", false, "only check that README.md is up to date")
@@ -53,14 +57,24 @@ func run(root string, check bool, stderr io.Writer) error {
 }
 
 // render executes the template `root`/internal/readme/README.md with the
-// documentation of the package in `root` (`doc`) and its examples
-// (`examples`).
+// documentation of the package in `root`, split after the section
+// [speedAfter] (`overview` and `doc`), the text of
+// `root`/internal/readme/speed.md (`speed`) and the examples (`examples`).
+// speed.md is a value, not a template, so a tag in it is written as it is.
 func render(root string) ([]byte, error) {
 	return renderTo(root, os.Stderr)
 }
 
 func renderTo(root string, stderr io.Writer) ([]byte, error) {
 	docText, err := docMarkdown(root, modulePath)
+	if err != nil {
+		return nil, err
+	}
+	overview, docText, err := splitAfterSection(docText, speedAfter)
+	if err != nil {
+		return nil, err
+	}
+	speed, err := os.ReadFile(filepath.Join(root, "internal", "readme", "speed.md"))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +90,9 @@ func renderTo(root string, stderr io.Writer) ([]byte, error) {
 	}
 	g.Logger.SetOutput(stderr)
 	var buf bytes.Buffer
-	if _, err := g.Exec(&buf, "README", gledki.Stash{"doc": docText, "examples": examples}); err != nil {
+	if _, err := g.Exec(&buf, "README", gledki.Stash{
+		"overview": overview, "speed": speed, "doc": docText, "examples": examples,
+	}); err != nil {
 		return nil, err
 	}
 	// Gledki removes the line end at the end of a template file; a text file
