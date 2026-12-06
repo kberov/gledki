@@ -175,8 +175,9 @@ func TestToHTML(t *testing.T) {
 }
 
 // TestImports checks that the files of the package, also the tests, import
-// only the standard library and bytebufferpool. So stavki can be used without
-// Gledki and without fasttemplate.
+// only the standard library and bytebufferpool (the examples import also the
+// package itself). So stavki can be used without Gledki and without
+// fasttemplate.
 func TestImports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -196,7 +197,9 @@ func TestImports(t *testing.T) {
 				t.Fatal(err)
 			}
 			first, _, _ := strings.Cut(path, "/")
-			if strings.Contains(first, ".") && path != "github.com/valyala/bytebufferpool" {
+			// The examples (package stavki_test) import the package itself.
+			if strings.Contains(first, ".") && path != "github.com/valyala/bytebufferpool" &&
+				path != "github.com/kberov/gledki/stavki" {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}

@@ -87,7 +87,7 @@ See the tests and sample templates for usage examples.
     template: [stavki.WriteValue] writes a component or any other value
     directly to an [io.Writer], such as the http.ResponseWriter of net/http
     (over HTTP/1 and HTTP/2 alike), and [stavki.ToHTML] returns its HTML as
-    a string.
+    a string. See also the [examples of stavki].
 
 ## Speed
 
@@ -579,6 +579,7 @@ stash must not be shared by executions that run at the same time (see
 [stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [io.Writer]: https://pkg.go.dev/io#Writer
 [stavki.ToHTML]: https://pkg.go.dev/github.com/kberov/gledki/stavki#ToHTML
+[examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples
 [stavki.If]: https://pkg.go.dev/github.com/kberov/gledki/stavki#If
 [stavki.IfElse]: https://pkg.go.dev/github.com/kberov/gledki/stavki#IfElse
 [stavki.Unless]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Unless

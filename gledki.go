@@ -86,7 +86,7 @@ See the tests and sample templates for usage examples.
     template: [stavki.WriteValue] writes a component or any other value
     directly to an [io.Writer], such as the http.ResponseWriter of net/http
     (over HTTP/1 and HTTP/2 alike), and [stavki.ToHTML] returns its HTML as
-    a string.
+    a string. See also the [examples of stavki].
 
 # Two ways of use
 
@@ -512,6 +512,7 @@ stash must not be shared by executions that run at the same time (see
 
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
+[examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples
 */
 package gledki
 
