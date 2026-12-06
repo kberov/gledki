@@ -1,30 +1,41 @@
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13 (trixie)).
-fasttemplate itself, without Gledki, executes only the pages with values and
-TagFuncs, because it has no numbers, fields, calls, Exec or include:
+Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
+(trixie)). stavki has no template: the page is built in Go with
+[stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
+execution, as a program would do for every request. fasttemplate itself,
+without Gledki, executes only the pages with values and TagFuncs, because it
+has no numbers, fields, calls, Exec or include:
 
-| page                                   | Gledki           | fasttemplate     | text/template      |
-|----------------------------------------|------------------|------------------|--------------------|
-| 20 values                              | 0.66µs, 0 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
-| 20 TagFuncs                            | 0.63µs, 0 allocs | 0.64µs, 0 allocs | 10.1µs, 42 allocs  |
-| 20 numbers                             | 1.5µs, 20 allocs | –                | 6.3µs, 42 allocs   |
-| 20 fields of a struct (`user.Email`)   | 2.3µs, 0 allocs  | –                | 10.8µs, 62 allocs  |
-| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | –                | 4.4µs, 42 allocs   |
-| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | –                | 7.3µs, 42 allocs   |
-| 20 calls of a function                 | 3.6µs, 1 alloc   | –                | 19.8µs, 102 allocs |
-| 5 parts with `Exec`                    | 0.88µs, 1 alloc  | –                | 2.6µs, 22 allocs   |
-| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | –                | 3.8µs, 32 allocs   |
-| 5 parts with `include`                 | 0.19µs, 0 allocs | –                | 2.7µs, 22 allocs   |
+| page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
+|----------------------------------------|------------------|------------------|------------------|--------------------|
+| 20 values                              | 0.63µs, 0 allocs | 4.4µs, 42 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
+| 20 TagFuncs                            | 0.62µs, 0 allocs | 4.2µs, 42 allocs | 0.62µs, 0 allocs | 10.5µs, 42 allocs  |
+| 20 numbers                             | 1.5µs, 20 allocs | 5.1µs, 62 allocs | –                | 6.4µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 2.2µs, 0 allocs  | 4.8µs, 64 allocs | –                | 10.8µs, 62 allocs  |
+| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.5µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | 4.7µs, 62 allocs | –                | 7.5µs, 42 allocs   |
+| 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
+| 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
 
-Neither Gledki nor text/template escapes the values. Escape them in Go before
-they go into the stash, or register your own function `Escape`. Example:
+A template is the fastest, because its text is ready and only the values are
+written in it. But dynamic HTML can be made even with the help of stavki
+alone, without any templates and without Gledki, and it is still faster than
+text/template on most pages. The ways can be combined as needed and preferred:
+values and TagFuncs in the stash, calls in the templates, and parts made in Go
+with stavki.
+
+Neither Gledki, nor stavki, nor text/template escapes the values. Escape them
+in Go before they go into the stash (in HTML made with stavki, with
+`stavki.Escape`), or register your own function `Escape`. Example:
 
 ```go
 import (

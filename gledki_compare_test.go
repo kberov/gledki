@@ -7,6 +7,7 @@ import (
 	"testing"
 	texttemplate "text/template"
 
+	"github.com/kberov/gledki/stavki"
 	"github.com/valyala/fasttemplate"
 )
 
@@ -22,6 +23,29 @@ type compareCase struct {
 	// for the pages, which fasttemplate cannot execute: it has no fields,
 	// calls, Exec or include, and it panics on a number.
 	ft string
+	// stavki builds the same page in Go with stavki, without a template, from
+	// the stash. The engine stavki calls it for every execution, as a program
+	// would for every request.
+	stavki func(Stash) stavki.TagFunc
+}
+
+// stavkiTimes calls part n times and returns the parts, which it adds, in one
+// page without indentation (see [stavki.Indented]). Each part is made anew, so
+// every choice is made again, as in the templates. part appends its parts to
+// the one slice of the page.
+func stavkiTimes(n int, part func(parts []any) []any) stavki.TagFunc {
+	parts := make([]any, 0, n)
+	for range n {
+		parts = part(parts)
+	}
+	return stavki.Indented(0, parts...)
+}
+
+// stavkiList is the page of five parts in a list: <ul> with five parts made
+// by the Go function part, which takes the place of a template, executed with
+// Exec or included.
+func stavkiList(part func() any) stavki.TagFunc {
+	return stavki.Tag("ul", nil, stavkiTimes(5, func(parts []any) []any { return append(parts, part()) }))
 }
 
 // compareStash is the data of every page of [compareCases].
@@ -62,40 +86,80 @@ var compareCases = []compareCase{
 	{name: "Values",
 		gledki: page(strings.Repeat("<p>${v}</p>", 20)),
 		std:    strings.Repeat("<p>{{.v}}</p>", 20),
-		ft:     strings.Repeat("<p>${v}</p>", 20)},
+		ft:     strings.Repeat("<p>${v}</p>", 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(20, func(parts []any) []any {
+				return append(parts, stavki.P(nil, s["v"]))
+			})
+		}},
 	{name: "TagFuncs",
 		gledki: page(strings.Repeat("<p>${f}</p>", 20)),
 		std:    strings.Repeat("<p>{{f}}</p>", 20),
-		ft:     strings.Repeat("<p>${f}</p>", 20)},
+		ft:     strings.Repeat("<p>${f}</p>", 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(20, func(parts []any) []any {
+				return append(parts, stavki.P(nil, s["f"]))
+			})
+		}},
 	{name: "Numbers",
 		gledki: page(strings.Repeat("<p>${n}</p>", 20)),
-		std:    strings.Repeat("<p>{{.n}}</p>", 20)},
+		std:    strings.Repeat("<p>{{.n}}</p>", 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(20, func(parts []any) []any { return append(parts, stavki.P(nil, s["n"])) })
+		}},
 	{name: "Fields",
 		gledki: page(strings.Repeat("<p>${user.FirstName}</p><p>${user.LastName}</p>"+
 			"<p>${user.Email}</p><p>${user.LoginName}</p>", 5)),
 		std: strings.Repeat("<p>{{.user.FirstName}}</p><p>{{.user.LastName}}</p>"+
-			"<p>{{.user.Email}}</p><p>{{.user.LoginName}}</p>", 5)},
+			"<p>{{.user.Email}}</p><p>{{.user.LoginName}}</p>", 5),
+		stavki: func(s Stash) stavki.TagFunc {
+			u := s["user"].(*compareUser)
+			return stavkiTimes(5, func(parts []any) []any {
+				return append(parts, stavki.P(nil, u.FirstName), stavki.P(nil, u.LastName),
+					stavki.P(nil, u.Email), stavki.P(nil, u.LoginName))
+			})
+		}},
 	{name: "IfElse",
 		gledki: page(strings.Repeat("<p>${IfElse(u, `a`, `b`)}</p>", 20)),
-		std:    strings.Repeat("<p>{{if .u}}a{{else}}b{{end}}</p>", 20)},
+		std:    strings.Repeat("<p>{{if .u}}a{{else}}b{{end}}</p>", 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(20, func(parts []any) []any {
+				return append(parts, stavki.P(nil, stavki.IfElse(s["u"].(bool), "a", "b")))
+			})
+		}},
 	{name: "FieldIfElse",
 		gledki: page(strings.Repeat("<p>${IfElse(user.Enabled, `a`, `b`)}</p>", 20)),
-		std:    strings.Repeat("<p>{{if .user.Enabled}}a{{else}}b{{end}}</p>", 20)},
+		std:    strings.Repeat("<p>{{if .user.Enabled}}a{{else}}b{{end}}</p>", 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			u := s["user"].(*compareUser)
+			return stavkiTimes(20, func(parts []any) []any {
+				return append(parts, stavki.P(nil, stavki.IfElse(u.Enabled, "a", "b")))
+			})
+		}},
 	{name: "Func",
 		gledki: page(strings.Repeat("<option ${Pick(`t`, `1`)}>", 20)),
-		std:    strings.Repeat(`<option {{pick . "t" "1"}}>`, 20)},
+		std:    strings.Repeat(`<option {{pick . "t" "1"}}>`, 20),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(20, func(parts []any) []any { return append(parts, "<option ", pick(s, "t", "1"), ">") })
+		}},
 	{name: "Exec",
 		gledki: map[string]string{
 			"page.htm": "<ul>" + strings.Repeat("${Exec(`part`)}", 5) + "</ul>",
 			"part.htm": "<li>${v}</li>"},
 		std: `{{define "part"}}<li>{{.v}}</li>{{end}}<ul>` +
-			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
+			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>",
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiList(func() any { return stavki.Tag("li", nil, s["v"]) })
+		}},
 	{name: "ExecIf",
 		gledki: map[string]string{
 			"page.htm": "<ul>" + strings.Repeat("${Exec(`part`)}", 5) + "</ul>",
 			"part.htm": "<li>${If(u, v)}</li>"},
 		std: `{{define "part"}}<li>{{if .u}}{{.v}}{{end}}</li>{{end}}<ul>` +
-			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
+			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>",
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiList(func() any { return stavki.Tag("li", nil, stavki.If(s["u"].(bool), s["v"])) })
+		}},
 	{name: "Include",
 		gledki: map[string]string{
 			"page.htm": "<ul>" + strings.Repeat("${include part}", 5) + "</ul>",
@@ -104,7 +168,10 @@ var compareCases = []compareCase{
 		// text/template executes a part, at run time, while Gledki inlines
 		// `include` when the template is compiled.
 		std: `{{define "part"}}<li>{{.v}}</li>{{end}}<ul>` +
-			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>"},
+			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>",
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiList(func() any { return stavki.Tag("li", nil, s["v"]) })
+		}},
 }
 
 // compareEngine executes one page of [compareCases] with one engine.
@@ -122,6 +189,15 @@ var compareEngines = []compareEngine{
 		tpls := newIn(tb, root, tagsPair)
 		return func(w io.Writer) error {
 			_, err := tpls.Exec(w, "page", compareStash)
+			return err
+		}
+	}},
+	{"stavki", func(_ testing.TB, c compareCase) func(io.Writer) error {
+		if c.stavki == nil {
+			return nil
+		}
+		return func(w io.Writer) error {
+			_, err := c.stavki(compareStash)(w, "page")
 			return err
 		}
 	}},
@@ -174,11 +250,14 @@ func TestCompareSameOutput(t *testing.T) {
 	}
 }
 
-// BenchmarkCompare compares Gledki with text/template on the same pages: 20
-// values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20 choices, 20
-// choices by a field of a struct, 20 calls of a function and 5 parts (Gledki
-// with Exec, with Exec of parts with a choice, and with include). fasttemplate
-// itself, without Gledki, executes only the pages with values and TagFuncs.
+// BenchmarkCompare compares Gledki with stavki and text/template on the same
+// pages: 20 values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20
+// choices, 20 choices by a field of a struct, 20 calls of a function and 5
+// parts (Gledki with Exec, with Exec of parts with a choice, and with
+// include). stavki
+// builds each page in Go, without a template, anew for every execution.
+// fasttemplate itself, without Gledki, executes only the pages with values and
+// TagFuncs.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt
 //	benchstat -col /engine compare.txt
