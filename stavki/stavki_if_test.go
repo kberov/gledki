@@ -2,7 +2,6 @@ package stavki
 
 import (
 	"bytes"
-	"io"
 	"strings"
 	"testing"
 )
@@ -102,9 +101,7 @@ func BenchmarkIf(b *testing.B) {
 
 func BenchmarkIfTagFunc(b *testing.B) {
 	var buf bytes.Buffer
-	tf := TagFunc(func(w io.Writer, _ string) (int, error) {
-		return io.WriteString(w, `/img/user.svg`)
-	})
+	tf := AnyHTML(`/img/user.svg`)
 	cond := false
 	for b.Loop() {
 		cond = !cond
