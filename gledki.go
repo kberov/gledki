@@ -461,7 +461,7 @@ before any template is compiled:
 
 	// selected returns "selected", when the value of `key` in the stash is `want`.
 	func selected(s gledki.Stash, key, want string) string {
-		if fmt.Sprint(s[key]) == want {
+		if s[key].(string) == want {
 			return "selected"
 		}
 		return ""
