@@ -11,6 +11,7 @@ import (
 func registerDeferredFuncs() {
 	Func("Repeat", StashFunc2(repeat))
 	Func("Next", StashFunc0(next))
+	Func("Render", StashFunc1(render))
 }
 
 // repeat writes `content` `n` times, so a test sees how many times a Deferred
@@ -36,6 +37,16 @@ func next(s Stash) int {
 	return n + 1
 }
 
+// render writes `content` and returns what it wrote, so a function with a
+// Deferred parameter can itself be a nested call, which runs at once.
+func render(_ Stash, content Deferred) string {
+	var b strings.Builder
+	if _, err := content(&b, "render"); err != nil {
+		panic(err)
+	}
+	return b.String()
+}
+
 // deferredCases are the cases of [TestDeferredCalls].
 var deferredCases = []callCase{
 	{name: "exec repeated", files: map[string]string{"page.htm": "${Repeat(2, Exec(`p`))}", "p.htm": "P"},
@@ -52,6 +63,8 @@ var deferredCases = []callCase{
 	{name: "missing key", files: page("${Repeat(1, name)}"), stash: Stash{},
 		panics: "Repeat(1, name): argument 2 (name) is <nil>, not a call; Deferred takes only a call"},
 	{name: "read when written", files: page("${Repeat(0, name)}"), stash: Stash{"name": "Ana"}, want: ""},
+	{name: "nested run at once", files: map[string]string{"page.htm": "${Upper(Render(Exec(`p`)))}", "p.htm": "p"},
+		stash: Stash{}, want: "P"},
 }
 
 // TestDeferredCalls checks that a function of the user gets a nested call
