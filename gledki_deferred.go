@@ -11,11 +11,19 @@ import (
 // many times as it wants: never, once, or once for every item of a list.
 // Every time the call runs anew, so it sees the stash as it is then.
 //
-//	func repeat(_ gledki.Stash, n int, content gledki.Deferred) gledki.TagFunc
+//	func times(_ gledki.Stash, n int, content gledki.Deferred) gledki.TagFunc
 //
-// With ${Repeat(2, Exec(`row`))} repeat gets Exec(`row`) not yet run. Only a
+// With ${Times(2, Exec(`row`))} times gets Exec(`row`) not yet run. Only a
 // call can be deferred (Deferred takes only a call): a literal is a compile
 // error.
+//
+// A Deferred writes only to the writer, which the function gives it. Usually
+// that is the writer of the TagFunc, which the function returns, so the
+// output is at the place of the tag in the template. In
+// ${Upper(Render(Exec(`p`)))} Render gives it a buffer of its own and returns
+// the text, and Upper writes it at the place of the tag. A function, which
+// gives it another writer, or keeps it to call it later, writes elsewhere:
+// that is the business of the programmer.
 //
 // Why a type of its own and not TagFunc: a parameter of type TagFunc gets the
 // TagFunc, which the nested call returns, run at once, as f(g()) in Go. A
