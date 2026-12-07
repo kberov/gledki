@@ -22,6 +22,7 @@ const (
 	argCall                   // a nested call: call is set
 	argField                  // a dotted name: text is as in field, which is set
 	argNow                    // a nested call, which runs at once: call is set
+	argDeferred               // a nested call for a Deferred parameter: call is set
 )
 
 // argument is one argument of a [call], as it is written in the template.
@@ -219,6 +220,8 @@ func Set(s Stash, key string, v any) TagFunc {
 //   - a literal: its value, ready in [argument.value];
 //   - a dotted name: the value of its field (see [field.value]);
 //   - a nested call of kind argNow: its result (see [argument.nowValue]);
+//   - a nested call for a [Deferred] parameter: a Deferred, which runs it
+//     every time it is called (see [argument.deferred]);
 //   - any other nested call: a [TagFunc], which runs it only when it is
 //     written.
 //
@@ -249,6 +252,8 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 			v = a.field.value(e.stash)
 		case argNow:
 			v = a.nowValue(e)
+		case argDeferred:
+			v = a.deferred(e)
 		}
 		top.args = append(top.args, v)
 	}
@@ -405,6 +410,9 @@ func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument,
 		return argument{}, false, nil
 	}
 	var value any
+	if err == nil && c.fn.params[i].typ == deferredType {
+		err = fmt.Errorf("Deferred takes only a call, not the literal %s", lit.text)
+	}
 	if err == nil {
 		value, err = lit.convert(c.fn.params[i])
 	}
@@ -415,8 +423,10 @@ func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument,
 }
 
 // callArgument makes the argument `i` of the call `outer` from a nested call
-// of a builtin. Its kind is decided by [nestedKind]. Its text is the text of
-// the nested call, so a message names it.
+// of a builtin. Its kind is decided by [nestedKind]; a deferred call for a
+// [Deferred] parameter is of kind argDeferred, because the function must get
+// a Deferred, not a TagFunc. Its text is the text of the nested call, so a
+// message names it.
 func callArgument(content string, ce *ast.CallExpr, outer *call, i int) (argument, error) {
 	c, err := parseCallExpr(content, ce)
 	if err != nil {
@@ -425,6 +435,9 @@ func callArgument(content string, ce *ast.CallExpr, outer *call, i int) (argumen
 	kind, to, err := nestedKind(outer, i, c)
 	if err != nil {
 		return argument{}, err
+	}
+	if kind == argCall && outer.fn.params[i].typ == deferredType {
+		kind = argDeferred
 	}
 	return argument{kind: kind, text: c.text, call: c, to: to}, nil
 }

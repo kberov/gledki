@@ -5,12 +5,15 @@ import (
 	"reflect"
 )
 
+var nestedKindErrMsg = "has no value; only a part of If, IfElse or Unless, a Deferred parameter and the value of Set can be such a call"
+
 // nestedKind decides, when the template is compiled, how the call `inner` is
 // passed as the argument `i` (from 0) of the call `outer`, as in Go. `T` is
 // the type of the parameter, `R` the type of the result of `inner`:
 //
-//  1. The parameter is a part of If, IfElse or Unless ([param.written]) or the
-//     value of Set ([param.kept]): argCall, deferred. The outer call gets a
+//  1. The parameter is a part of If, IfElse or Unless or a [Deferred]
+//     parameter ([param.written]) or the value of Set ([param.kept]): argCall,
+//     deferred (for Deferred see also [callArgument]). The outer call gets a
 //     [TagFunc], which runs `inner` only when it is written. So a part, which
 //     is not chosen, is not run, as a branch of if in Go, and Set keeps the
 //     call, as a closure.
@@ -28,8 +31,7 @@ func nestedKind(outer *call, i int, inner *call) (argKind, reflect.Type, error) 
 	case p.written || p.kept:
 		return argCall, nil, nil
 	case r == nil:
-		return 0, nil, fmt.Errorf("%s: argument %d: %s has no value; only a part of If, IfElse or Unless and the value of Set can be such a call",
-			outer.text, i+1, inner.text)
+		return 0, nil, fmt.Errorf("%s: argument %d: %s "+nestedKindErrMsg, outer.text, i+1, inner.text)
 	case r == anyType:
 		return argNow, nil, nil
 	case r.AssignableTo(p.typ):
