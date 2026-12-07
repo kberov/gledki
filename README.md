@@ -27,6 +27,9 @@ goroutines using it. So one Gledki instance can be used by many goroutines at
 the same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
 [Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
 argument, as Exec does now, and Gledki.Stash, MergeStash and Exec are removed.
+FtExec, FtExecStd, FtExecString and FtExecStringStd were removed after
+v0.7.16: use Exec, or execute the text with fasttemplate.ExecuteFunc and write
+each value with [stavki.WriteValue] (see [TagFunc]).
 
 See the tests and sample templates for usage examples.
 
@@ -81,36 +84,52 @@ See the tests and sample templates for usage examples.
   - The template files can be loaded all at once by [New], when its parameter
     loadFiles is true, or each one when it is needed.
   - Names in any language, as in Go: ${потребител.Име}.
-  - TODO: a package of ready components (ставки, stavki): higher-order
-    functions that return a [TagFunc] (see Two ways of use).
+  - Ready components in the package [github.com/kberov/gledki/stavki]: the
+    HTML tags, If, IfElse, Unless and Set, which return a [TagFunc] and can
+    be used also with fasttemplate alone. stavki can also be used without any
+    template: [stavki.WriteValue] writes a component or any other value
+    directly to an [io.Writer], such as the http.ResponseWriter of net/http
+    (over HTTP/1 and HTTP/2 alike), and [stavki.ToHTML] returns its HTML as
+    a string. See also the [examples of stavki].
 
 ## Speed
 
 `BenchmarkCompare` in gledki_compare_test.go executes the same pages with
-Gledki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13 (trixie)).
-fasttemplate itself, without Gledki, executes only the pages with values and
-TagFuncs, because it has no numbers, fields, calls, Exec or include:
+Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
+(trixie)). stavki has no template: the page is built in Go with
+[stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
+execution, as a program would do for every request. fasttemplate itself,
+without Gledki, executes only the pages with values and TagFuncs, because it
+has no numbers, fields, calls, Exec or include:
 
-| page                                   | Gledki           | fasttemplate     | text/template      |
-|----------------------------------------|------------------|------------------|--------------------|
-| 20 values                              | 0.66µs, 0 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
-| 20 TagFuncs                            | 0.63µs, 0 allocs | 0.64µs, 0 allocs | 10.1µs, 42 allocs  |
-| 20 numbers                             | 1.5µs, 20 allocs | –                | 6.3µs, 42 allocs   |
-| 20 fields of a struct (`user.Email`)   | 2.3µs, 0 allocs  | –                | 10.8µs, 62 allocs  |
-| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | –                | 4.4µs, 42 allocs   |
-| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | –                | 7.3µs, 42 allocs   |
-| 20 calls of a function                 | 3.6µs, 1 alloc   | –                | 19.8µs, 102 allocs |
-| 5 parts with `Exec`                    | 0.88µs, 1 alloc  | –                | 2.6µs, 22 allocs   |
-| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | –                | 3.8µs, 32 allocs   |
-| 5 parts with `include`                 | 0.19µs, 0 allocs | –                | 2.7µs, 22 allocs   |
+| page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
+|----------------------------------------|------------------|------------------|------------------|--------------------|
+| 20 values                              | 0.63µs, 0 allocs | 4.4µs, 42 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
+| 20 TagFuncs                            | 0.62µs, 0 allocs | 4.2µs, 42 allocs | 0.62µs, 0 allocs | 10.5µs, 42 allocs  |
+| 20 numbers                             | 1.5µs, 20 allocs | 5.1µs, 62 allocs | –                | 6.4µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 2.2µs, 0 allocs  | 4.8µs, 64 allocs | –                | 10.8µs, 62 allocs  |
+| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.5µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | 4.7µs, 62 allocs | –                | 7.5µs, 42 allocs   |
+| 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
+| 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
 
-Neither Gledki nor text/template escapes the values. Escape them in Go before
-they go into the stash, or register your own function `Escape`. Example:
+A template is the fastest, because its text is ready and only the values are
+written in it. But dynamic HTML can be made even with the help of stavki
+alone, without any templates and without Gledki, and it is still faster than
+text/template on most pages. The ways can be combined as needed and preferred:
+values and TagFuncs in the stash, calls in the templates, and parts made in Go
+with stavki.
+
+Neither Gledki, nor stavki, nor text/template escapes the values. Escape them
+in Go before they go into the stash (in HTML made with stavki, with
+`stavki.Escape`), or register your own function `Escape`. Example:
 
 ```go
 import (
@@ -133,10 +152,12 @@ func escape(_ gledki.Stash, value string) string {
 
 ## Two ways of use
 
-TagFuncs made in Go (stavki). The program decides everything in Go and puts in
-the stash values and functions of type [TagFunc]: the ones that [If],
-[IfElse], [Unless] and [Set] return, and the ones that its own functions of
-higher order return. The template has only tags and knows nothing about the
+TagFuncs made in Go (with [github.com/kberov/gledki/stavki]). The program
+decides everything in Go and puts in the stash values and functions of type
+[TagFunc]: the ones that the HTML tags of stavki and [stavki.If],
+[stavki.IfElse], [stavki.Unless] and [stavki.Set] return ([If], [IfElse],
+[Unless] and [Set] of Gledki are their wrappers), and the ones that its own
+functions of higher order return. The template has only tags and knows nothing about the
 logic, and [Gledki.Exec] only writes the values in place of the tags. Executing
 such a template is the fastest, because it has only tags (see the page with
 TagFuncs in the section Speed in README.md), and it separates the logic from
@@ -250,16 +271,14 @@ placeholder and is logged as a warning. When the template is executed, the
 stash wins: if it has a key equal to the tag content, its value is written to
 the output, and no call is invoked.
 
-Only [Gledki.Exec] (and [Gledki.Execute]) run calls; [Gledki.FtExec] and its
-siblings execute the compiled text with fasttemplate and know nothing about
-them. An end delimiter inside a literal (`${IfElse(a, "}", "x")}`) ends the
-tag, so such a call is a compile error. To write a delimiter, use an escape
-sequence in a double-quoted string: "\\x7d" is "}" (U+007D RIGHT CURLY
-BRACKET), so `${ If(true, "\x7d") }` writes "}", and "\\x24\\x7b" is "${". In a
-string in backticks there are no escapes. See [Unicode charts] and
-[Strings in Go]. Nested Exec calls are limited by [Gledki.IncludeLimit]; a
-[TagFunc] in the stash that calls [Gledki.Exec] itself starts the count
-again.
+Only [Gledki.Exec] (and [Gledki.Execute]) run calls. An end delimiter inside a
+literal (`${IfElse(a, "}", "x")}`) ends the tag, so such a call is a compile
+error. To write a delimiter, use an escape sequence in a double-quoted string:
+"\\x7d" is "}" (U+007D RIGHT CURLY BRACKET), so `${ If(true, "\x7d") }` writes
+"}", and "\\x24\\x7b" is "${". In a string in backticks there are no escapes. See
+[Unicode charts] and [Strings in Go]. Nested Exec calls are limited by
+[Gledki.IncludeLimit]; a [TagFunc] in the stash that calls [Gledki.Exec] itself
+starts the count again.
 
 ## Values
 
@@ -280,8 +299,7 @@ a string in the stash:
 	stash["price"] = strconv.FormatFloat(price, 'f', 2, 64) // 2.50
 
 A number is made a text every time it is written, so when the same number is
-written many times, a string is cheaper. [Gledki.FtExec] and its siblings
-execute with fasttemplate, which panics with a number.
+written many times, a string is cheaper.
 
 ## Dot notation
 
@@ -297,9 +315,7 @@ fields, and a call can take them as arguments:
 	stash := gledki.Stash{"user": &User{FirstName: "Ana", Enabled: true}}
 
 Then \<b>${user.FirstName}\</b> writes \<b>Ana\</b>, and
-${If(user.Enabled, user.FirstName)} writes Ana. Only [Gledki.Exec] (and
-[Gledki.Execute]) use fields. For [Gledki.FtExec] and its siblings
-user.FirstName is only a key.
+${If(user.Enabled, user.FirstName)} writes Ana.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
 with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
@@ -509,7 +525,7 @@ before any template is compiled:
 
 	// selected returns "selected", when the value of `key` in the stash is `want`.
 	func selected(s gledki.Stash, key, want string) string {
-		if fmt.Sprint(s[key]) == want {
+		if s[key].(string) == want {
 			return "selected"
 		}
 		return ""
@@ -562,6 +578,7 @@ stash must not be shared by executions that run at the same time (see
 [Gledki.Stash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Stash
 [Gledki.MergeStash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.MergeStash
 [Gledki.Execute]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Execute
+[stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [text/template]: https://pkg.go.dev/text/template
 [go/parser.ParseExpr]: https://pkg.go.dev/go/parser#ParseExpr
 [CacheTemplates]: https://pkg.go.dev/github.com/kberov/gledki#CacheTemplates
@@ -573,13 +590,20 @@ stash must not be shared by executions that run at the same time (see
 [Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
 [Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
 [New]: https://pkg.go.dev/github.com/kberov/gledki#New
+[github.com/kberov/gledki/stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki
+[io.Writer]: https://pkg.go.dev/io#Writer
+[stavki.ToHTML]: https://pkg.go.dev/github.com/kberov/gledki/stavki#ToHTML
+[examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples
+[stavki.If]: https://pkg.go.dev/github.com/kberov/gledki/stavki#If
+[stavki.IfElse]: https://pkg.go.dev/github.com/kberov/gledki/stavki#IfElse
+[stavki.Unless]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Unless
+[stavki.Set]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Set
 [Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
-[Gledki.FtExec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.FtExec
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0

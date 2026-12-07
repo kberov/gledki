@@ -9,6 +9,8 @@ import (
 	"io"
 	"reflect"
 	"strings"
+
+	"github.com/kberov/gledki/stavki"
 )
 
 // argKind is the kind of an [argument] of a [call].
@@ -181,15 +183,15 @@ func runIf(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 	if !arg[bool](c, args, 0) {
 		return 0, nil
 	}
-	return writeValue(w, c.text, args[1])
+	return stavki.WriteValue(w, c.text, args[1])
 }
 
 // runIfElse is the builtin IfElse: it works like [IfElse]. See [runIf].
 func runIfElse(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 	if arg[bool](c, args, 0) {
-		return writeValue(w, c.text, args[1])
+		return stavki.WriteValue(w, c.text, args[1])
 	}
-	return writeValue(w, c.text, args[2])
+	return stavki.WriteValue(w, c.text, args[2])
 }
 
 // runUnless is the builtin Unless: it works like [Unless]. See [runIf].
@@ -197,7 +199,7 @@ func runUnless(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 	if arg[bool](c, args, 0) {
 		return 0, nil
 	}
-	return writeValue(w, c.text, args[1])
+	return stavki.WriteValue(w, c.text, args[1])
 }
 
 // Set writes v under key in the stash s and returns a [TagFunc] that writes
@@ -205,13 +207,9 @@ func runUnless(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 // same as stash["key"] = v. In a template it is the builtin Set:
 // ${Set(`key`, value)}; the tags after it and the templates executed with Exec
 // after it see the value, and a call as the value is kept (see How a call runs
-// in the package documentation).
+// in the package documentation). It calls [stavki.Set].
 func Set(s Stash, key string, v any) TagFunc {
-	if s == nil {
-		panic(fmt.Sprintf("Set(%q): the stash is nil", key))
-	}
-	s[key] = v
-	return noop
+	return stavki.Set(s, key, v)
 }
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.

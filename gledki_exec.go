@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/kberov/gledki/stavki"
 	"github.com/valyala/fasttemplate"
 )
 
@@ -70,8 +71,8 @@ func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) 
 	f := func(w io.Writer, tag string) (int, error) {
 		if v, ok := stash[tag]; ok {
 			// The values, which fasttemplate also writes, are written here,
-			// without calling writeValue, which is not inlined: so a page
-			// with them does not do more than fasttemplate does.
+			// without calling [stavki.WriteValue], which is not inlined: so a
+			// page with them does not do more than fasttemplate does.
 			switch value := v.(type) {
 			case string:
 				return io.WriteString(w, value)
@@ -80,7 +81,7 @@ func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) 
 			case TagFunc:
 				return value(w, tag)
 			}
-			return writeValue(w, tag, v)
+			return stavki.WriteValue(w, tag, v)
 		}
 		if c := compiledT.calls[tag]; c != nil {
 			if e == nil {

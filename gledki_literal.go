@@ -8,6 +8,8 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+
+	"github.com/kberov/gledki/stavki"
 )
 
 // param is a parameter of a [builtin], as [parseCall] needs it to convert a
@@ -130,8 +132,8 @@ func (l literal) convert(p param) (any, error) {
 }
 
 // toWritten returns the value for a part, which the builtin writes. A number
-// becomes the text, which [writeValue] would write, so the execution writes a
-// ready string. A bool cannot be written.
+// becomes the text, which [stavki.WriteValue] would write, so the execution
+// writes a ready string. A bool cannot be written.
 func (l literal) toWritten() (any, error) {
 	if l.value == nil {
 		return nil, nil
@@ -143,7 +145,7 @@ func (l literal) toWritten() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if text, ok := formatNumber(v); ok {
+	if text, ok := stavki.FormatNumber(v); ok {
 		return text, nil
 	}
 	return v, nil
