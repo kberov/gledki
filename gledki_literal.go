@@ -35,8 +35,12 @@ type param struct {
 	kept bool
 }
 
-// paramOf returns a parameter of type `T`, which is not written.
-func paramOf[T any]() param { return param{typ: reflect.TypeFor[T]()} }
+// paramOf returns a parameter of type `T`. It is written only when `T` is
+// [Deferred]: then a nested call passed to it waits, as a part of If does.
+func paramOf[T any]() param {
+	t := reflect.TypeFor[T]()
+	return param{typ: t, written: t == deferredType}
+}
 
 // writtenParam is a parameter for a part, which the builtin writes.
 var writtenParam = param{typ: reflect.TypeFor[any](), written: true}

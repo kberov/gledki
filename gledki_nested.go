@@ -5,13 +5,20 @@ import (
 	"reflect"
 )
 
+// nestedKindErrMsg ends the error of [nestedKind] for a nested call without a
+// value, after the call; the tests check the same text.
+const nestedKindErrMsg = "has no value; only a part of If, IfElse or Unless, a Deferred parameter and the value of Set can be such a call"
+
 // nestedKind decides, when the template is compiled, how the call `inner` is
 // passed as the argument `i` (from 0) of the call `outer`, as in Go. `T` is
 // the type of the parameter, `R` the type of the result of `inner`:
 //
-//  1. The parameter is a part of If, IfElse or Unless ([param.written]) or the
-//     value of Set ([param.kept]): argCall, deferred. The outer call gets a
-//     [TagFunc], which runs `inner` only when it is written. So a part, which
+//  1. The parameter is a part of If, IfElse or Unless or a [Deferred]
+//     parameter ([param.written]) or the value of Set ([param.kept]): argCall,
+//     deferred. The outer call gets a [TagFunc], which runs `inner` only when
+//     it is written; for a Deferred parameter [parseCallExpr] makes the kind
+//     argDeferred, and the function gets a [Deferred] (see
+//     [argument.deferred]). So a part, which
 //     is not chosen, is not run, as a branch of if in Go, and Set keeps the
 //     call, as a closure.
 //  2. Anywhere else `inner` runs at once, before the outer call, as f(g()) in
@@ -28,8 +35,7 @@ func nestedKind(outer *call, i int, inner *call) (argKind, reflect.Type, error) 
 	case p.written || p.kept:
 		return argCall, nil, nil
 	case r == nil:
-		return 0, nil, fmt.Errorf("%s: argument %d: %s has no value; only a part of If, IfElse or Unless and the value of Set can be such a call",
-			outer.text, i+1, inner.text)
+		return 0, nil, fmt.Errorf("%s: argument %d: %s "+nestedKindErrMsg, outer.text, i+1, inner.text)
 	case r == anyType:
 		return argNow, nil, nil
 	case r.AssignableTo(p.typ):
@@ -64,9 +70,10 @@ func (a *argument) nowValue(e *execution) any {
 // value runs the call `c` in the execution `e` and returns its result (see
 // [builtin.value]). The arguments get their values as in [call.run]; the loop
 // is repeated here, so that run stays without extra calls. Only a function of
-// the user has a value, and its parameters are never written or kept, so no
-// argument here is of kind argCall (see [nestedKind]). If one is, it is a
-// mistake in gledki, and value panics instead of passing nil.
+// the user has a value. Its [Deferred] parameter gets a Deferred (argDeferred),
+// but no argument here is of kind argCall: that is only a part of If, IfElse
+// or Unless or the value of Set, which have no value (see [nestedKind]). If
+// one is, it is a mistake in gledki, and value panics instead of passing nil.
 func (c *call) value(e *execution) any {
 	if len(c.args) == 0 {
 		return c.fn.value(e, c, nil)
@@ -85,6 +92,8 @@ func (c *call) value(e *execution) any {
 			v = a.field.value(e.stash)
 		case argNow:
 			v = a.nowValue(e)
+		case argDeferred:
+			v = a.deferred(e, c, i)
 		default:
 			panic(fmt.Sprintf("%s: argument %d (%s) is a deferred call, which cannot be passed to a call run at once",
 				c.text, i+1, a.text))

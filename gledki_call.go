@@ -17,11 +17,12 @@ import (
 type argKind int
 
 const (
-	argKey     argKind = iota // a stash key: text is the key
-	argLiteral                // a literal: text is as it is written
-	argCall                   // a nested call: call is set
-	argField                  // a dotted name: text is as in field, which is set
-	argNow                    // a nested call, which runs at once: call is set
+	argKey      argKind = iota // a stash key: text is the key
+	argLiteral                 // a literal: text is as it is written
+	argCall                    // a nested call: call is set
+	argField                   // a dotted name: text is as in field, which is set
+	argNow                     // a nested call, which runs at once: call is set
+	argDeferred                // for a Deferred parameter: a call, a key or a field
 )
 
 // argument is one argument of a [call], as it is written in the template.
@@ -162,6 +163,7 @@ func init() {
 		"Unless": {params: []param{paramOf[bool](), writtenParam}, run: runUnless},
 		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    setBuiltin(),
+		"Each":   StashFunc2(Each).b,
 	}
 }
 
@@ -219,6 +221,9 @@ func Set(s Stash, key string, v any) TagFunc {
 //   - a literal: its value, ready in [argument.value];
 //   - a dotted name: the value of its field (see [field.value]);
 //   - a nested call of kind argNow: its result (see [argument.nowValue]);
+//   - a nested call, a stash key or a dotted name for a [Deferred]
+//     parameter: a Deferred, which runs the call every time it is called
+//     (see [argument.deferred]);
 //   - any other nested call: a [TagFunc], which runs it only when it is
 //     written.
 //
@@ -249,6 +254,8 @@ func (c *call) run(e *execution, w io.Writer) (int, error) {
 			v = a.field.value(e.stash)
 		case argNow:
 			v = a.nowValue(e)
+		case argDeferred:
+			v = a.deferred(e, c, i)
 		}
 		top.args = append(top.args, v)
 	}
@@ -371,6 +378,11 @@ func parseCallExpr(content string, ce *ast.CallExpr) (*call, error) {
 		if err != nil {
 			return nil, err
 		}
+		// The function must get a Deferred: a call, a key or a field of
+		// another kind would reach it as a TagFunc or as a value.
+		if fn.params[i].typ == deferredType {
+			arg.kind = argDeferred
+		}
 		c.args[i] = arg
 	}
 	return c, nil
@@ -405,6 +417,9 @@ func literalArgument(content string, expr ast.Expr, c *call, i int) (a argument,
 		return argument{}, false, nil
 	}
 	var value any
+	if err == nil && c.fn.params[i].typ == deferredType {
+		err = fmt.Errorf("Deferred takes only a call, not the literal %s", lit.text)
+	}
 	if err == nil {
 		value, err = lit.convert(c.fn.params[i])
 	}

@@ -56,8 +56,10 @@ See the tests and sample templates for usage examples.
   - Assign values to stash keys from the template with the builtin Set; [Set]
     is also exported, so the same function can be used from Go.
   - Conditions are supported via builtin functions [If], [IfElse], [Unless].
-  - Loops can be written now as a function of the user; a builtin Each is
-    planned.
+  - Loops with the builtin [Each]: ${Each(items, Exec(`row`))} writes the row
+    for every item, as a for loop in Go; Each is also exported. A function of
+    the user can take a call not yet run with a parameter of type [Deferred]
+    and write its own loop.
   - Dot notation `user.FirstName`. TODO: many levels of objects, maybe again
     up to [Gledki.IncludeLimit].
   - Functions, provided by the user.
@@ -100,7 +102,7 @@ Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
 [stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
 execution, as a program would do for every request. fasttemplate itself,
 without Gledki, executes only the pages with values and TagFuncs, because it
-has no numbers, fields, calls, Exec or include:
+has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
@@ -113,6 +115,7 @@ has no numbers, fields, calls, Exec or include:
 | 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
 | 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
 | 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
+| 5 parts from 5 items with `Each`       | 1.7µs, 4 allocs  | 1.4µs, 14 allocs | –                | 2.3µs, 15 allocs   |
 | 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
@@ -237,9 +240,10 @@ else in the program.
 
 The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
-file with the same stash and writes its output, like [Gledki.Exec]) and [Set]
+file with the same stash and writes its output, like [Gledki.Exec]), [Set]
 (${Set(`key`, value)} writes the value under key in the stash and writes
-nothing to the output).
+nothing to the output) and [Each] (${Each(items, Exec(`row`))} writes the row
+for every item).
 
 The condition of If, IfElse and Unless must be a boolean value in the stash, a
 struct field of type `bool`, `true` or `false`, or a call of a function of the
@@ -258,7 +262,8 @@ An argument is one of:
     (see Literals);
   - a nested call: as in Go, it runs first and its result is passed -
     ${If(IsAdmin(), …)}, ${Upper(Name())}. Only the parts of If, IfElse and
-    Unless and the value of Set are deferred: in the example above
+    Unless, a parameter of type [Deferred] (as the row of Each) and the value
+    of Set are deferred: in the example above
     Exec(`partials/form`) runs only when showForm is true, as a branch of if
     in Go. See How a call runs.
 
@@ -476,7 +481,7 @@ chosen argument later, when fasttemplate reaches its tag. In a template the
 builtin chooses the argument and writes it to the output at once, when the tag
 is executed. No TagFunc is made, which saves one allocation for every call.
 
-A nested call is evaluated as in Go. There are three rules, and a Go programmer
+A nested call is evaluated as in Go. There are four rules, and a Go programmer
 knows them all:
 
  1. The arguments are evaluated first, as f(g()) in Go: the nested function
@@ -495,18 +500,27 @@ knows them all:
     ${Set(`x`, Exec(`p`))} it executes the file `p` again, and after
     ${Set(`x`, If(u, `a`))} it reads u again. So the key x holds a TagFunc,
     and ${If(x, …)} panics, as a function is not a bool in Go.
+ 4. A parameter of type [Deferred] gets the call not yet run, as a func
+    parameter in Go gets a function: the function of the user, for example
+    Each, runs it when and as many times as it wants, and every time anew.
+    Deferred takes only a call: a nested call, or a stash key or a field,
+    whose value is a call (a TagFunc, for example one kept with Set); the
+    value of a key is read every time the call runs. Any other value panics
+    then, and a literal is a compile error (see below).
 
 The result must fit the parameter, as in Go: it must be assignable to it (a
 named type, type Code string, does not fit a string parameter). A result of
 type any is checked at execution, and a value of another type panics, as a
 value from the stash does. Anything else is a compile error with the template
 file and the line. If, IfElse, Unless, Exec and Set write and have no value, so
-they can be nested only as a part of If, IfElse or Unless or as the value of
-Set:
+they can be nested only as a part of If, IfElse or Unless, for a parameter of
+type Deferred or as the value of Set:
 
 	If(Hello(), `x`): argument 1: Hello() returns string, not bool
 	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If,
-	IfElse or Unless and the value of Set can be such a call
+	IfElse or Unless, a Deferred parameter and the value of Set can be such a
+	call
+	Each(items, `-`): argument 2: Deferred takes only a call, not the literal `-`
 
 Calls can be nested as deep as in Go. This is only so to be as in Go: the
 logic belongs to Go, and the templates should only call. Programming in the
@@ -554,7 +568,16 @@ does not have to learn a new language:
 	${If(IsAdmin(), Exec(`partials/admin`))}
 
 A nested call of a function of the user runs first, as in Go, also for any
-other parameter (see How a call runs).
+other parameter (see How a call runs). Only a parameter of type [Deferred]
+gets the call not yet run, so the function can write it many times, as Each
+does, or not at all (see the example of Deferred):
+
+	func times(_ gledki.Stash, n int, content gledki.Deferred) gledki.TagFunc
+	// in a template file
+	${Times(2, Exec(`partials/row`))}
+
+Such a function can also choose and prepare the items in Go and pass them to
+[Each] (see the example Each (ForEachItem)).
 
 A parameter can have any type. A literal is converted to it, when the template
 is compiled (see Literals), so ${Stars(3)} calls this function with int64(3):
@@ -572,6 +595,54 @@ later call tag, wins over that call, as any stash key does. So, as with Set, a
 stash must not be shared by executions that run at the same time (see
 [Gledki.Exec]).
 
+## Missing features from text/template
+
+Gledki does not try to have all the features of [text/template]. It has only
+what makes a template convenient to write, and no more, so that the template
+stays easy to read: the logic is in Go, and the template only calls it. Almost
+all that text/template has, and Gledki has not, can be done with a function of
+the user (see Functions of the user). The table says how. The mark ☕ says that
+fasttemplate does not have it either:
+
+	text/template         Gledki, with a function in Go           fasttemplate
+
+	eq, lt, and, or, not  a function, which returns bool:         ☕
+	                      ${If(IsAdmin(), Exec(`p`))}
+	else if               IfElse as the part else of IfElse:      ☕
+	                      ${IfElse(a, `x`, IfElse(b, `y`, `z`))}
+	with                  If with a function, and user.Email in   ☕
+	                      the part
+	pipelines: x | f | g  nested calls: ${G(F(x))}                ☕
+	variables: $x := f    Set: ${Set(`x`, F())}                   ☕
+	range over a map, an  a function, which makes a []Stash and   ☕
+	int, a func           passes it to Each (see the example
+	                      Each (ForEachItem))
+	range $i, $v := …     the function writes the number into a   ☕
+	                      copy of the item
+	range … else          IfElse with a function, which says if   ☕
+	                      there are items
+	break, continue       the function chooses the items before   ☕
+	                      it passes them to Each
+	fields: a.b.c, m.key  a function, or a key of its own in      ☕
+	                      the stash
+	methods: user.Name    a function, which calls the method      ☕
+	index, slice, len     a function: ${Len(items)}               ☕
+	print, printf, html,  a function; for HTML stavki.Escape      ☕
+	js, urlquery
+	three or more         a function, which reads the rest from   ☕
+	arguments             the stash
+	a result (T, error)   the function panics with the error      ☕
+	define, template,     a file and Exec, include or wrapper     ☕
+	block
+	missingkey=error      a function, which panics for a missing  ☕
+	                      key; If and Each do it already
+
+☕ Implement it yourself in Go and use it as a [fasttemplate.TagFunc], as
+stavki does. This is how Gledki started to evolve.
+
+Chained dot notation (user.Address.City) and calls of methods, with the same
+rules as the functions of the user, may be added in a future release.
+
 [fasttemplate]: https://pkg.go.dev/github.com/valyala/fasttemplate
 [Gledki.Exec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Exec
 [TagFunc]: https://pkg.go.dev/github.com/kberov/gledki#TagFunc
@@ -586,6 +657,8 @@ stash must not be shared by executions that run at the same time (see
 [If]: https://pkg.go.dev/github.com/kberov/gledki#If
 [IfElse]: https://pkg.go.dev/github.com/kberov/gledki#IfElse
 [Unless]: https://pkg.go.dev/github.com/kberov/gledki#Unless
+[Each]: https://pkg.go.dev/github.com/kberov/gledki#Each
+[Deferred]: https://pkg.go.dev/github.com/kberov/gledki#Deferred
 [Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
 [Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
@@ -609,6 +682,7 @@ stash must not be shared by executions that run at the same time (see
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
 [StashFunc1]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc1
 [StashFunc2]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc2
+[fasttemplate.TagFunc]: https://pkg.go.dev/github.com/valyala/fasttemplate#TagFunc
 
 ## Examples
 
@@ -939,6 +1013,101 @@ Output:
     <option >BGN</option>
     <option selected>EUR</option>
 </select>
+```
+
+### Deferred
+
+A function of the user with a Deferred parameter gets the call not yet run
+and runs it as many times as it wants. A call kept with Set is a call too.
+Times is registered in init() of this file:
+
+	gl.Func("Times", gl.StashFunc2(times))
+
+```go
+tpls := newExamples()
+// examples/deferred.htm:
+// <ul>${Times(2, Exec(`examples/each_row`))}</ul>
+// ${Set(`row`, Exec(`examples/each_row`))}<ul>${Times(1, row)}</ul>
+// examples/each_row.htm:
+// <li>${title}: ${name}</li>
+_, _ = tpls.Exec(os.Stdout, "examples/deferred", gl.Stash{"title": "Books", "name": "Go"})
+```
+
+Output:
+
+```text
+<ul><li>Books: Go</li><li>Books: Go</li></ul>
+<ul><li>Books: Go</li></ul>
+```
+
+### Each
+
+Each writes the row for every item. The row sees the keys of the page, and a
+key of the item shadows the key of the page with the same name: the second
+book has its own title.
+
+```go
+tpls := newExamples()
+// examples/each.htm:
+// <h2>${title}</h2><ul>${Each(books, Exec(`examples/each_row`))}</ul>
+// examples/each_row.htm:
+// <li>${title}: ${name}</li>
+_, _ = tpls.Exec(os.Stdout, "examples/each", gl.Stash{"title": "Books",
+	"books": []gl.Stash{{"name": "Go"}, {"name": "Perl", "title": "Camel"}}})
+```
+
+Output:
+
+```text
+<h2>Books</h2><ul><li>Books: Go</li><li>Camel: Perl</li></ul>
+```
+
+### Each (Go)
+
+In Go, Each gets a Deferred, here one that executes the template of a row,
+and returns a TagFunc, which is put in the stash.
+
+```go
+tpls := newExamples()
+stash := gl.Stash{"title": "Books", "books": []gl.Stash{{"name": "Go"}, {"name": "Perl", "title": "Camel"}}}
+row := gl.Deferred(func(w io.Writer, _ string) (int, error) {
+	n, err := tpls.Exec(w, "examples/each_row", stash)
+	return int(n), err
+})
+stash["list"] = gl.Each(stash, stash["books"].([]gl.Stash), row)
+// examples/each_go.htm:
+// <ul>${list}</ul>
+_, _ = tpls.Exec(os.Stdout, "examples/each_go", stash)
+```
+
+Output:
+
+```text
+<ul><li>Books: Go</li><li>Camel: Perl</li></ul>
+```
+
+### Each (ForEachItem)
+
+A function of the user chooses and prepares the items in Go and passes them
+to Each with the Deferred it got. ForEachItem is registered in init() of
+this file:
+
+	gl.Func("ForEachItem", gl.StashFunc2(forEachItem))
+
+```go
+tpls := newExamples()
+// examples/foreach.htm:
+// <ol>${ForEachItem(books, Exec(`examples/foreach_row`))}</ol>
+// examples/foreach_row.htm:
+// <li>${row_number}. ${name}</li>
+_, _ = tpls.Exec(os.Stdout, "examples/foreach", gl.Stash{
+	"books": []gl.Stash{{"name": "Go"}, {"name": "Perl", "hidden": true}, {"name": "C"}}})
+```
+
+Output:
+
+```text
+<ol><li>1. Go</li><li>2. C</li></ol>
 ```
 
 ### Package (TagFuncs)

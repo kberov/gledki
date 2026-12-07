@@ -50,7 +50,13 @@ func stavkiList(part func() any) stavki.TagFunc {
 
 // compareStash is the data of every page of [compareCases].
 var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345, "f": compareTagFunc,
-	"user": &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana", Enabled: true}}
+	"user":  &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana", Enabled: true},
+	"items": compareItems}
+
+// compareItems are the five items of the page Each. Every item shadows the key
+// v of the page, so the page measures also how the item is laid over the
+// stash and taken back.
+var compareItems = []Stash{{"v": "value"}, {"v": "value"}, {"v": "value"}, {"v": "value"}, {"v": "value"}}
 
 // compareTagFunc is the TagFunc of the page TagFuncs: it writes the same text
 // as the value under v. The text is made once, so the TagFunc itself does not
@@ -150,6 +156,19 @@ var compareCases = []compareCase{
 			strings.Repeat(`{{template "part" .}}`, 5) + "</ul>",
 		stavki: func(s Stash) stavki.TagFunc {
 			return stavkiList(func() any { return stavki.Tag("li", nil, s["v"]) })
+		}},
+	{name: "Each",
+		gledki: map[string]string{
+			"page.htm": "<ul>${Each(items, Exec(`part`))}</ul>",
+			"part.htm": "<li>${v}</li>"},
+		std: `<ul>{{range .items}}<li>{{.v}}</li>{{end}}</ul>`,
+		stavki: func(s Stash) stavki.TagFunc {
+			items := s["items"].([]Stash)
+			parts := make([]any, 0, len(items))
+			for _, item := range items {
+				parts = append(parts, stavki.Tag("li", nil, item["v"]))
+			}
+			return stavki.Tag("ul", nil, stavki.Indented(0, parts...))
 		}},
 	{name: "ExecIf",
 		gledki: map[string]string{

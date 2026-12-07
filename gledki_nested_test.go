@@ -100,16 +100,16 @@ type nestedCompileCase struct {
 var nestedCompileCases = []nestedCompileCase{
 	{"string for bool", "${If(Hello(), `x`)}", "If(Hello(), `x`): argument 1: Hello() returns string, not bool"},
 	{"if has no value", "${If(If(u, `a`), `x`)}",
-		"If(If(u, `a`), `x`): argument 1: If(u, `a`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
+		"If(If(u, `a`), `x`): argument 1: If(u, `a`) " + nestedKindErrMsg},
 	{"exec has no value", "${Upper(Exec(`p`))}",
-		"Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
-	{"set has no value", "${If(Set(`k`, `v`), `x`)}", "If(Set(`k`, `v`), `x`): argument 1: Set(`k`, `v`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
+		"Upper(Exec(`p`)): argument 1: Exec(`p`) " + nestedKindErrMsg},
+	{"set has no value", "${If(Set(`k`, `v`), `x`)}", "If(Set(`k`, `v`), `x`): argument 1: Set(`k`, `v`) " + nestedKindErrMsg},
 	{"named type", "${Label(Hello())}", "Label(Hello()): argument 1: Hello() returns string, not gledki.code"},
 	{"tagfunc for bool", "${If(Mark(`k`), `x`)}",
 		"If(Mark(`k`), `x`): argument 1: Mark(`k`) returns stavki.TagFunc, not bool"},
 	{"string for tagfunc", "${Wrap(Hello())}", "Wrap(Hello()): argument 1: Hello() returns string, not stavki.TagFunc"},
-	{"exec for any", "${Type(Exec(`p`))}", "Type(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
-	{"if for any", "${Type(If(u, `a`))}", "Type(If(u, `a`)): argument 1: If(u, `a`) has no value; only a part of If, IfElse or Unless and the value of Set can be such a call"},
+	{"exec for any", "${Type(Exec(`p`))}", "Type(Exec(`p`)): argument 1: Exec(`p`) " + nestedKindErrMsg},
+	{"if for any", "${Type(If(u, `a`))}", "Type(If(u, `a`)): argument 1: If(u, `a`) " + nestedKindErrMsg},
 	{"deep error", "${IfElse(u, `a`, Upper(Count()))}", "Upper(Count()): argument 1: Count() returns int, not string"},
 }
 
