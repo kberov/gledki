@@ -17,12 +17,12 @@ import (
 type argKind int
 
 const (
-	argKey     argKind = iota // a stash key: text is the key
-	argLiteral                // a literal: text is as it is written
-	argCall                   // a nested call: call is set
-	argField                  // a dotted name: text is as in field, which is set
-	argNow                    // a nested call, which runs at once: call is set
-	argDeferred               // for a Deferred parameter: a call, a key or a field
+	argKey      argKind = iota // a stash key: text is the key
+	argLiteral                 // a literal: text is as it is written
+	argCall                    // a nested call: call is set
+	argField                   // a dotted name: text is as in field, which is set
+	argNow                     // a nested call, which runs at once: call is set
+	argDeferred                // for a Deferred parameter: a call, a key or a field
 )
 
 // argument is one argument of a [call], as it is written in the template.
@@ -163,6 +163,7 @@ func init() {
 		"Unless": {params: []param{paramOf[bool](), writtenParam}, run: runUnless},
 		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    setBuiltin(),
+		"Each":   StashFunc2(Each).b,
 	}
 }
 
