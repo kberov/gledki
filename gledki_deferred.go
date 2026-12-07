@@ -1,6 +1,7 @@
 package gledki
 
 import (
+	"fmt"
 	"io"
 	"reflect"
 )
@@ -28,8 +29,29 @@ type Deferred func(w io.Writer, tag string) (int, error)
 // as written.
 var deferredType = reflect.TypeFor[Deferred]()
 
-// deferred returns the Deferred, which runs the nested call of the argument
-// `a` in the execution `e` every time it is called.
-func (a *argument) deferred(e *execution) Deferred {
-	return Deferred(a.call.tagFunc(e))
+// deferred returns the Deferred for the argument `a`, `i` of the call `c`,
+// in the execution `e`. For a nested call it runs the call every time it is
+// called. For a stash key or a dotted name it reads the value every time it
+// is called, not when `c` runs, and runs it: the value must be a TagFunc or a
+// Deferred, for example a call kept with Set. Any other value panics with the
+// call and the argument, as [arg] does.
+func (a *argument) deferred(e *execution, c *call, i int) Deferred {
+	if a.call != nil {
+		return Deferred(a.call.tagFunc(e))
+	}
+	return func(w io.Writer, _ string) (int, error) {
+		var v any
+		if a.field != nil {
+			v = a.field.value(e.stash)
+		} else {
+			v = e.stash[a.text]
+		}
+		switch f := v.(type) {
+		case TagFunc:
+			return f(w, a.text)
+		case Deferred:
+			return f(w, a.text)
+		}
+		panic(fmt.Sprintf("%s: argument %d (%s) is %T, not a call; Deferred takes only a call", c.text, i+1, a.text, v))
+	}
 }

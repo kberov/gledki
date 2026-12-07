@@ -42,6 +42,16 @@ var deferredCases = []callCase{
 		stash: Stash{}, want: "PP"},
 	{name: "not run", files: page("[${Repeat(0, Exec(`missing`))}]"), stash: Stash{}, want: "[]"},
 	{name: "runs every time", files: page("${Repeat(3, Next())}"), stash: Stash{"n": 0}, want: "123"},
+	{name: "set kept call", files: map[string]string{"page.htm": "${Set(`row`, Exec(`p`))}${Repeat(2, row)}", "p.htm": "P"},
+		stash: Stash{}, want: "PP"},
+	{name: "deferred value in stash", files: page("${Repeat(2, row)}"), stash: Stash{"row": Deferred(writeTag)}, want: "rowrow"},
+	{name: "field with tagfunc", files: page("${Repeat(2, page.Row)}"),
+		stash: Stash{"page": struct{ Row TagFunc }{writeTag}}, want: "page.Rowpage.Row"},
+	{name: "key not a call", files: page("${Repeat(1, name)}"), stash: Stash{"name": "Ana"},
+		panics: "Repeat(1, name): argument 2 (name) is string, not a call; Deferred takes only a call"},
+	{name: "missing key", files: page("${Repeat(1, name)}"), stash: Stash{},
+		panics: "Repeat(1, name): argument 2 (name) is <nil>, not a call; Deferred takes only a call"},
+	{name: "read when written", files: page("${Repeat(0, name)}"), stash: Stash{"name": "Ana"}, want: ""},
 }
 
 // TestDeferredCalls checks that a function of the user gets a nested call
