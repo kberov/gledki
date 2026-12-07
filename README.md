@@ -102,7 +102,7 @@ Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
 [stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
 execution, as a program would do for every request. fasttemplate itself,
 without Gledki, executes only the pages with values and TagFuncs, because it
-has no numbers, fields, calls, Exec or include:
+has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
@@ -115,6 +115,7 @@ has no numbers, fields, calls, Exec or include:
 | 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
 | 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
 | 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
+| 5 parts from 5 items with `Each`       | 1.7µs, 4 allocs  | 1.4µs, 14 allocs | –                | 2.3µs, 15 allocs   |
 | 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh
@@ -490,27 +491,22 @@ knows them all:
     function. A TagFunc that a nested function returns is passed as it is,
     and when it is written, it gets the text of the call that writes it as
     its tag.
-
  2. The parts of If, IfElse and Unless run only when they are chosen, as the
     branches of if in Go: in ${If(u, Exec(`p`))} the file `p` is executed
     only when u is true. Such a part gets a TagFunc that runs the nested call
     when it is written.
-
  3. Set keeps a call, as x := func() T { … } in Go keeps a closure: after
     ${Set(`x`, Hello())} every ${x} calls Hello again, after
     ${Set(`x`, Exec(`p`))} it executes the file `p` again, and after
     ${Set(`x`, If(u, `a`))} it reads u again. So the key x holds a TagFunc,
     and ${If(x, …)} panics, as a function is not a bool in Go.
-
  4. A parameter of type [Deferred] gets the call not yet run, as a func
     parameter in Go gets a function: the function of the user, for example
     Each, runs it when and as many times as it wants, and every time anew.
     Deferred takes only a call: a nested call, or a stash key or a field,
     whose value is a call (a TagFunc, for example one kept with Set); the
     value of a key is read every time the call runs. Any other value panics
-    then, and a literal is a compile error:
-
-    Each(items, `-`): argument 2: Deferred takes only a call, not the literal `-`
+    then, and a literal is a compile error (see below).
 
 The result must fit the parameter, as in Go: it must be assignable to it (a
 named type, type Code string, does not fit a string parameter). A result of
@@ -524,6 +520,7 @@ type Deferred or as the value of Set:
 	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If,
 	IfElse or Unless, a Deferred parameter and the value of Set can be such a
 	call
+	Each(items, `-`): argument 2: Deferred takes only a call, not the literal `-`
 
 Calls can be nested as deep as in Go. This is only so to be as in Go: the
 logic belongs to Go, and the templates should only call. Programming in the

@@ -6,7 +6,7 @@ Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
 [stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
 execution, as a program would do for every request. fasttemplate itself,
 without Gledki, executes only the pages with values and TagFuncs, because it
-has no numbers, fields, calls, Exec or include:
+has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
@@ -19,6 +19,7 @@ has no numbers, fields, calls, Exec or include:
 | 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
 | 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
 | 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
+| 5 parts from 5 items with `Each`       | 1.7µs, 4 allocs  | 1.4µs, 14 allocs | –                | 2.3µs, 15 allocs   |
 | 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
 
 ```sh

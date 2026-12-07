@@ -446,9 +446,7 @@ knows them all:
     Deferred takes only a call: a nested call, or a stash key or a field,
     whose value is a call (a TagFunc, for example one kept with Set); the
     value of a key is read every time the call runs. Any other value panics
-    then, and a literal is a compile error:
-
-	Each(items, `-`): argument 2: Deferred takes only a call, not the literal `-`
+    then, and a literal is a compile error (see below).
 
 The result must fit the parameter, as in Go: it must be assignable to it (a
 named type, type Code string, does not fit a string parameter). A result of
@@ -462,6 +460,7 @@ type Deferred or as the value of Set:
 	Upper(Exec(`p`)): argument 1: Exec(`p`) has no value; only a part of If,
 	IfElse or Unless, a Deferred parameter and the value of Set can be such a
 	call
+	Each(items, `-`): argument 2: Deferred takes only a call, not the literal `-`
 
 Calls can be nested as deep as in Go. This is only so to be as in Go: the
 logic belongs to Go, and the templates should only call. Programming in the
