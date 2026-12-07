@@ -46,11 +46,10 @@ var eachCases = []callCase{
 // stash has during and after it.
 func TestEach(t *testing.T) { runCallCases(t, eachCases) }
 
-// eachRestoreCase is one case of [TestEachRestore]: what the content of the
-// row does.
+// eachRestoreCase is one case of [TestEachRestore]: what the row does.
 type eachRestoreCase struct {
-	name    string
-	content Deferred
+	name string
+	row  Deferred
 }
 
 // eachRestoreCases are the cases of [TestEachRestore].
@@ -68,7 +67,7 @@ func TestEachRestore(t *testing.T) {
 			stash := Stash{"title": "T"}
 			want := maps.Clone(stash)
 			items := []Stash{{"name": "a", "title": "C"}}
-			_ = panicMessage(func() { _, _ = Each(stash, items, c.content)(io.Discard, "each") })
+			_ = panicMessage(func() { _, _ = Each(stash, items, c.row)(io.Discard, "each") })
 			if !maps.Equal(stash, want) {
 				t.Fatalf("the stash is %v, want %v", stash, want)
 			}
@@ -82,13 +81,13 @@ func TestEachRestore(t *testing.T) {
 // TestEachAllocs checks that Each allocates nothing for every item: with
 // four items it allocates as much as with two.
 func TestEachAllocs(t *testing.T) {
-	content := Deferred(func(io.Writer, string) (int, error) { return 0, nil })
+	row := Deferred(func(io.Writer, string) (int, error) { return 0, nil })
 	allocs := func(n int) float64 {
 		items := make([]Stash, n)
 		for i := range items {
 			items[i] = Stash{"name": "a"}
 		}
-		write := Each(Stash{}, items, content)
+		write := Each(Stash{}, items, row)
 		return testing.AllocsPerRun(100, func() { _, _ = write(io.Discard, "each") })
 	}
 	if two, four := allocs(2), allocs(4); two != four {

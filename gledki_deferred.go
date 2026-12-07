@@ -41,8 +41,10 @@ var deferredType = reflect.TypeFor[Deferred]()
 // in the execution `e`. For a nested call it runs the call every time it is
 // called. For a stash key or a dotted name it reads the value every time it
 // is called, not when `c` runs, and runs it: the value must be a TagFunc or a
-// Deferred, for example a call kept with Set. Any other value panics with the
-// call and the argument, as [arg] does.
+// Deferred, for example a call kept with Set. It gets the key or the dotted
+// name as its tag, not the tag given to the Deferred, as a TagFunc in the
+// stash does (see [withTag]). Any other value panics with the call and the
+// argument, as [arg] does.
 func (a *argument) deferred(e *execution, c *call, i int) Deferred {
 	if a.call != nil {
 		return Deferred(a.call.tagFunc(e))

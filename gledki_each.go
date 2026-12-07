@@ -2,8 +2,8 @@ package gledki
 
 import "io"
 
-// Each writes `content` once for every item of `items`; in a template it is
-// the builtin Each: ${Each(items, Exec(`row`))}. While content is written for
+// Each writes `row` once for every item of `items`; in a template it is the
+// builtin Each: ${Each(items, Exec(`row`))}. While the row is written for
 // an item, the stash has the values of the page and of the item, as the body
 // of a for loop in Go sees the names outside of it:
 //
@@ -21,17 +21,22 @@ import "io"
 // the templates, which are executed, use it. A nested Each is one more inner
 // scope.
 //
+// A stash key as the second argument, for example `row` in
+// ${Set(`row`, Exec(`row`))}${Each(items, row)}, is read for every item, in
+// the scope of the item: an item with a key of the same name shadows it, and
+// then the value of the item must be a call too (see [Deferred]).
+//
 // Empty or nil `items` write nothing. A missing key for `items` panics, as
 // any value, which is not a []Stash: a typo in its name must not go silently.
 //
 // From Go a function of the user can choose and prepare the items and pass
 // them to Each, with the Deferred it got (see the example).
-func Each(stash Stash, items []Stash, content Deferred) TagFunc {
+func Each(stash Stash, items []Stash, row Deferred) TagFunc {
 	return func(w io.Writer, tag string) (nn int, err error) {
 		var undo []undoEntry
 		for _, item := range items {
 			undo = overlay(stash, item, undo[:0])
-			n, err := writeItem(w, tag, stash, content, undo)
+			n, err := writeItem(w, tag, stash, row, undo)
 			nn += n
 			if err != nil {
 				return nn, err
@@ -77,9 +82,9 @@ func restore(stash Stash, undo []undoEntry) {
 	}
 }
 
-// writeItem writes `content` for one item, which is already laid over `stash`
-// with `undo`, and takes the item back, also when content panics.
-func writeItem(w io.Writer, tag string, stash Stash, content Deferred, undo []undoEntry) (int, error) {
+// writeItem writes `row` for one item, which is already laid over `stash`
+// with `undo`, and takes the item back, also when the row panics.
+func writeItem(w io.Writer, tag string, stash Stash, row Deferred, undo []undoEntry) (int, error) {
 	defer restore(stash, undo)
-	return content(w, tag)
+	return row(w, tag)
 }

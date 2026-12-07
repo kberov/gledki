@@ -5,7 +5,9 @@ import (
 	"reflect"
 )
 
-var nestedKindErrMsg = "has no value; only a part of If, IfElse or Unless, a Deferred parameter and the value of Set can be such a call"
+// nestedKindErrMsg ends the error of [nestedKind] for a nested call without a
+// value, after the call; the tests check the same text.
+const nestedKindErrMsg = "has no value; only a part of If, IfElse or Unless, a Deferred parameter and the value of Set can be such a call"
 
 // nestedKind decides, when the template is compiled, how the call `inner` is
 // passed as the argument `i` (from 0) of the call `outer`, as in Go. `T` is
@@ -13,8 +15,10 @@ var nestedKindErrMsg = "has no value; only a part of If, IfElse or Unless, a Def
 //
 //  1. The parameter is a part of If, IfElse or Unless or a [Deferred]
 //     parameter ([param.written]) or the value of Set ([param.kept]): argCall,
-//     deferred (for Deferred see also [callArgument]). The outer call gets a
-//     [TagFunc], which runs `inner` only when it is written. So a part, which
+//     deferred. The outer call gets a [TagFunc], which runs `inner` only when
+//     it is written; for a Deferred parameter [parseCallExpr] makes the kind
+//     argDeferred, and the function gets a [Deferred] (see
+//     [argument.deferred]). So a part, which
 //     is not chosen, is not run, as a branch of if in Go, and Set keeps the
 //     call, as a closure.
 //  2. Anywhere else `inner` runs at once, before the outer call, as f(g()) in
