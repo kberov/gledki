@@ -2,7 +2,9 @@ package gledki_test
 
 import (
 	"io"
+	"maps"
 	"os"
+	"testing"
 
 	gl "github.com/kberov/gledki"
 )
@@ -30,15 +32,18 @@ func times(_ gl.Stash, n int, content gl.Deferred) gl.TagFunc {
 }
 
 // forEachItem writes `row` for every item, which is not hidden, and gives
-// every row its number. The logic stays in Go; Each writes the rows.
+// every row its number. The logic stays in Go; Each writes the rows. The
+// number goes into a copy of the item, because the items of the caller may be
+// shared by many executions, and Each only reads them.
 func forEachItem(stash gl.Stash, items []gl.Stash, row gl.Deferred) gl.TagFunc {
 	visible := make([]gl.Stash, 0, len(items))
 	for _, item := range items {
 		if item["hidden"] == true {
 			continue
 		}
-		item["row_number"] = len(visible) + 1
-		visible = append(visible, item)
+		row := maps.Clone(item)
+		row["row_number"] = len(visible) + 1
+		visible = append(visible, row)
 	}
 	return gl.Each(stash, visible, row)
 }
@@ -108,4 +113,14 @@ func ExampleEach_forEachItem() {
 		"books": []gl.Stash{{"name": "Go"}, {"name": "Perl", "hidden": true}, {"name": "C"}}})
 	// Output:
 	// <ol><li>1. Go</li><li>2. C</li></ol>
+}
+
+// TestForEachItemKeepsItems checks that the example function does not write
+// into the items of the caller: they may be shared by many executions.
+func TestForEachItemKeepsItems(t *testing.T) {
+	items := []gl.Stash{{"name": "Go"}}
+	_ = forEachItem(gl.Stash{}, items, nil)
+	if _, ok := items[0]["row_number"]; ok {
+		t.Fatal("forEachItem must not change the items of the caller")
+	}
 }
