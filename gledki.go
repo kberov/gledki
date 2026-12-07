@@ -535,6 +535,54 @@ later call tag, wins over that call, as any stash key does. So, as with Set, a
 stash must not be shared by executions that run at the same time (see
 [Gledki.Exec]).
 
+# Missing features from text/template
+
+Gledki does not try to have all the features of [text/template]. It has only
+what makes a template convenient to write, and no more, so that the template
+stays easy to read: the logic is in Go, and the template only calls it. Almost
+all that text/template has, and Gledki has not, can be done with a function of
+the user (see Functions of the user). The table says how. The mark ☕ says that
+fasttemplate does not have it either:
+
+	text/template         Gledki, with a function in Go           fasttemplate
+
+	eq, lt, and, or, not  a function, which returns bool:         ☕
+	                      ${If(IsAdmin(), Exec(`p`))}
+	else if               IfElse as the part else of IfElse:      ☕
+	                      ${IfElse(a, `x`, IfElse(b, `y`, `z`))}
+	with                  If with a function, and user.Email in   ☕
+	                      the part
+	pipelines: x | f | g  nested calls: ${G(F(x))}                ☕
+	variables: $x := f    Set: ${Set(`x`, F())}                   ☕
+	range over a map, an  a function, which makes a []Stash and   ☕
+	int, a func           passes it to Each (see the example
+	                      Each (ForEachItem))
+	range $i, $v := …     the function writes the number into a   ☕
+	                      copy of the item
+	range … else          IfElse with a function, which says if   ☕
+	                      there are items
+	break, continue       the function chooses the items before   ☕
+	                      it passes them to Each
+	fields: a.b.c, m.key  a function, or a key of its own in      ☕
+	                      the stash
+	methods: user.Name    a function, which calls the method      ☕
+	index, slice, len     a function: ${Len(items)}               ☕
+	print, printf, html,  a function; for HTML stavki.Escape      ☕
+	js, urlquery
+	three or more         a function, which reads the rest from   ☕
+	arguments             the stash
+	a result (T, error)   the function panics with the error      ☕
+	define, template,     a file and Exec, include or wrapper     ☕
+	block
+	missingkey=error      a function, which panics for a missing  ☕
+	                      key; If and Each do it already
+
+☕ Implement it yourself in Go and use it as a [fasttemplate.TagFunc], as
+stavki does. This is how Gledki started to evolve.
+
+Chained dot notation (user.Address.City) and calls of methods, with the same
+rules as the functions of the user, may be added in a future release.
+
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
 [examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples
