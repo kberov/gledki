@@ -1,10 +1,13 @@
 package stavki_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 
 	// The package is imported with a dot, so its functions are called without
@@ -145,4 +148,43 @@ func Example_responseWriter() {
 	// text/html; charset=utf-8
 	// <div class="card">
 	//   <p>Tom &amp; Jerry</p></div>
+}
+
+// SetDeep flattens data, which the program has not seen before, into the
+// stash: here the settings of an application, parsed from JSON. Every node and
+// leaf gets a key with its whole path, so a template can write
+// ${app.spec.namePrefix} or ${app.spec.ports.0}. The list of containers
+// becomes a []map[string]any with flattened items, ready for Each of gledki.
+func ExampleSetDeep() {
+	var data map[string]any
+	err := json.Unmarshal([]byte(`{"spec": {
+		"namePrefix": "shop",
+		"replicas": 3,
+		"ports": [443, 80],
+		"containers": [{"name": "web", "image": "nginx"}]}}`), &data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	stash := map[string]any{}
+	SetDeep(stash, "app", data)
+	for _, key := range slices.Sorted(maps.Keys(stash)) {
+		switch v := stash[key].(type) {
+		case map[string]any, []any, []map[string]any:
+			fmt.Printf("%s: %T\n", key, v)
+		default:
+			fmt.Printf("%s: %v\n", key, v)
+		}
+	}
+	// Output:
+	// app: map[string]interface {}
+	// app.spec: map[string]interface {}
+	// app.spec.containers: []map[string]interface {}
+	// app.spec.containers.0: map[string]interface {}
+	// app.spec.containers.0.image: nginx
+	// app.spec.containers.0.name: web
+	// app.spec.namePrefix: shop
+	// app.spec.ports: []interface {}
+	// app.spec.ports.0: 443
+	// app.spec.ports.1: 80
+	// app.spec.replicas: 3
 }
