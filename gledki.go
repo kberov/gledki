@@ -59,8 +59,10 @@ See the tests and sample templates for usage examples.
     for every item, as a for loop in Go; Each is also exported. A function of
     the user can take a call not yet run with a parameter of type [Deferred]
     and write its own loop.
-  - Dot notation `user.FirstName`. TODO: many levels of objects, maybe again
-    up to [Gledki.IncludeLimit].
+  - Dot notation `user.FirstName` for the fields of a struct in the stash.
+  - Deep data from JSON or YAML: [SetDeep] flattens it into the stash, so
+    ${schema.spec.namePrefix} and ${schema.spec.ports.0} are ordinary
+    placeholders (see Deep data).
   - Functions, provided by the user.
   - More output types. In addition to the types supported by fasttemplate,
     Gledki also writes integers and floats. A function of the user can take a
@@ -276,11 +278,16 @@ In the arguments of a call the spaces stay in the text of the call that the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
 user.FirstName.
 
-There is only one dot. Any other tag, also with more dots (${a.b.c}), is an
-ordinary placeholder. As arguments, more dots are a compile error, and so are
-nil.X, true.X and false.X, because nil, true and false are literals there:
+A field is only one dot deep. A name with more dots, ${a.b.c}, is a stash key
+with the whole path, as [SetDeep] makes it (see Deep data), in a tag and in an
+argument: ${If(a.b.c, `x`)} takes the value of the key "a.b.c". The spaces
+around its dots are removed too: ${ a . b . c } becomes ${a.b.c}. A part,
+which is not a name, such as the number in ${a.list.0}, can be only in a tag,
+where it is written as it is, because Go does not read it as a name. As
+arguments, nil.X, true.X and false.X are a compile error, also with more dots,
+because nil, true and false are literals there:
 
-	template file path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
+	template file path/to/page.htm, line 2: nil is a literal and has no fields: nil.X
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
@@ -366,10 +373,64 @@ reasons that may not be obvious:
   - Methods are not supported, and they do not hide fields. In Go a method hides
     a field with the same name that is embedded deeper, and on the same level
     the name is ambiguous. Here the field is used.
-  - There is only one dot, and there are no parentheses around the names.
+  - A field is only one dot deep; more dots are a stash key with the whole
+    path. There are no parentheses around the names.
   - Because the tags are simply strings, in the tags ${nil.X}, ${true.X} and
     ${false.X} the name before the dot is a stash key, so ${true.X} writes the
     field X of the struct under the key "true".
+
+# Deep data
+
+Data, which the program has not seen before, for example settings parsed from
+JSON or YAML, is a tree of maps. [SetDeep] flattens it into the stash, once,
+in Go, before the execution: every node and leaf gets a key with its whole
+path. So the template takes only what it needs, without any new syntax, and
+every placeholder is one lookup in a map, as fast as any other value:
+
+	var data map[string]any
+	json.Unmarshal(settings, &data) // {"spec": {"namePrefix": "shop", "tls": true,
+	                                //  "ports": [443, 80], "containers": [{"name": "web"}]}}
+	stash := gledki.Stash{}
+	gledki.SetDeep(stash, "app", data)
+
+	// in a template file
+	name: ${app.spec.namePrefix}-web
+	port: ${app.spec.ports.0}
+	${If(app.spec.tls, `tls: on`)}
+	${Each(app.spec.containers, Exec(`container`))}
+
+	// container.htm: the keys of the item are its own
+	- ${name}
+
+The idea comes from kro (https://kro.run), whose resources are written with
+${schema.spec.namePrefix}; see the example SetDeep. SetDeep walks down through
+map[string]any (also Stash) and map[any]any with string keys (as
+gopkg.in/yaml.v2 makes it), and through []any:
+
+  - every map gets its key too, so a whole part can be passed to a function:
+    ${Bucket(app.spec.input)};
+  - every item of a list gets a key with its number: "app.spec.ports.0";
+  - a list, whose items are all maps, or which is empty, becomes a []Stash of
+    flattened items, ready for Each; any other list stays as it is, for a
+    function, which takes the whole list;
+  - everything else is a leaf and is written as any value in the stash (see
+    Values): a bool panics, when it is written, but can be a condition;
+    encoding/json makes every number a float64, written as 3 or 1000000; a
+    time.Time panics;
+  - a tree deeper than [stavki.DeepLimit] levels panics: a map, made in Go,
+    which contains itself, would never end. It is not [Gledki.IncludeLimit],
+    which limits nested executions.
+
+A template does not call methods. Put their results in the stash in Go
+(stash["user.fullName"] = u.FullName()), register a function, which calls the
+method (see Functions of the user), or put the method itself in the tree as a
+TagFunc, when it has its signature: it runs only when the template reaches the
+tag (see the example SetDeep (Method)):
+
+	gledki.SetDeep(stash, "user", map[string]any{
+		"name":  u.Name,
+		"badge": gledki.TagFunc(u.WriteBadge),
+	})
 
 # Literals
 
@@ -489,6 +550,11 @@ and call them like the builtins:
 
 	<option ${Selected(`currency`, `BGN`)}>BGN</option>
 
+A name can be registered only once in a program. When packages, for example
+plugins, register functions for the same templates, give their names a prefix
+of the package: ${shop_Price(item)}. A dot cannot be in the name, because
+${shop.Price} is dot notation.
+
 A function that returns a bool can be the condition of If, IfElse and
 Unless. So a condition, however complex, is written in Go, and the template
 only names the answer. Gledki does not support operators on purpose: to
@@ -563,9 +629,10 @@ fasttemplate does not have it either:
 	                      there are items
 	break, continue       the function chooses the items before   ☕
 	                      it passes them to Each
-	fields: a.b.c, m.key  a function, or a key of its own in      ☕
-	                      the stash
-	methods: user.Name    a function, which calls the method      ☕
+	fields: a.b.c, m.key  SetDeep, a function, or a key of its    ☕
+	                      own in the stash (see Deep data)
+	methods: user.Name    a function, which calls the method, or  ☕
+	                      the method as a TagFunc (see Deep data)
 	index, slice, len     a function: ${Len(items)}               ☕
 	print, printf, html,  a function; for HTML stavki.Escape      ☕
 	js, urlquery
@@ -579,9 +646,6 @@ fasttemplate does not have it either:
 
 ☕ Implement it yourself in Go and use it as a [fasttemplate.TagFunc], as
 stavki does. This is how Gledki started to evolve.
-
-Chained dot notation (user.Address.City) and calls of methods, with the same
-rules as the functions of the user, may be added in a future release.
 
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
@@ -689,7 +753,8 @@ type Gledki struct {
 	// the file it names one level deeper. Default: 4 (one wrapper and three
 	// levels of inclusions in it). It also limits how deeply the builtin Exec
 	// can be called from templates, executed by other Exec calls (see Calls in
-	// the package documentation).
+	// the package documentation). It does not limit [SetDeep]: see
+	// [stavki.DeepLimit].
 	IncludeLimit int
 	// Any logger defining Debug, Error, Info, Warn... See [Logger].
 	Logger Logger

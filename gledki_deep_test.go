@@ -1,0 +1,35 @@
+package gledki
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// deepCases are the cases of [TestSetDeepTemplates]: the data is parsed from
+// JSON and put in the stash with [SetDeep] under the key "app".
+var deepCases = []struct{ name, json, page, want string }{
+	{"leaves", `{"spec": {"name": "shop", "replicas": 3}}`,
+		"${app.spec.name}:${app.spec.replicas}", "shop:3"},
+	{"a number of a list", `{"ports": [443, 80]}`, "${app.ports.1}", "80"},
+	{"a condition", `{"tls": true}`, "${If(app.tls, `on`)}", "on"},
+	{"each item", `{"items": [{"n": "a"}, {"n": "b"}]}`, "${Each(app.items, Exec(`row`))}", "[a][b]"},
+	{"an empty list", `{"items": []}`, "${Each(app.items, Exec(`row`))}", ""},
+}
+
+// TestSetDeepTemplates checks that the keys of SetDeep are written by tags and
+// taken by calls as any other key, also an empty list by Each.
+func TestSetDeepTemplates(t *testing.T) {
+	for _, c := range deepCases {
+		t.Run(c.name, func(t *testing.T) {
+			var data map[string]any
+			if err := json.Unmarshal([]byte(c.json), &data); err != nil {
+				t.Fatal(err)
+			}
+			stash := Stash{}
+			SetDeep(stash, "app", data)
+			runCallCases(t, []callCase{{name: c.name,
+				files: map[string]string{"page.htm": c.page, "row.htm": "[${n}]"},
+				stash: stash, want: c.want}})
+		})
+	}
+}

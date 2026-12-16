@@ -182,6 +182,8 @@ func (p *preprocessor) placeholder(w io.Writer, content string) (int, error) {
 	}
 	if f := parseField(content); f != nil {
 		content = f.text
+	} else if name, ok := deepName(content); ok {
+		content = name
 	}
 	return io.WriteString(w, p.t.Tags[0]+content+p.t.Tags[1])
 }

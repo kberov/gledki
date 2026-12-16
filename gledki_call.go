@@ -214,6 +214,16 @@ func Set(s Stash, key string, v any) TagFunc {
 	return stavki.Set(s, key, v)
 }
 
+// SetDeep flattens the tree `v`, for example parsed from JSON or YAML, into
+// the stash `s` under `key`: every node and leaf gets a key with its whole
+// path, so ${app.spec.namePrefix} and ${app.spec.ports.0} are ordinary
+// placeholders, and a list of maps is ready for Each (see Deep data in the
+// package documentation). It is only for Go: in a template it is an unknown
+// function. It calls [stavki.SetDeep].
+func SetDeep(s Stash, key string, v any) {
+	stavki.SetDeep(s, key, v)
+}
+
 // run runs the call `c` in the execution `e` and writes its output to `w`.
 // The arguments get their values first:
 //   - a stash key: the value from the stash (nil, when the stash has no such
@@ -444,17 +454,26 @@ func callArgument(content string, ce *ast.CallExpr, outer *call, i int) (argumen
 	return argument{kind: kind, text: c.text, call: c, to: to}, nil
 }
 
-// fieldArgument makes an argument from a dotted name (see [newField]). Two
-// mistakes have errors of their own: more than one dot (a.b.c), and true,
-// false or nil before the dot.
+// fieldArgument makes an argument from a dotted name (see [newField]). A name
+// with more dots (a.b.c) is a stash key with the whole path (see
+// [dottedName]). true, false or nil before the first dot is an error of its
+// own.
 func fieldArgument(content string, e *ast.SelectorExpr) (argument, error) {
-	if _, ok := e.X.(*ast.SelectorExpr); ok {
-		return argument{}, fmt.Errorf("only one level of dot notation is supported: %s", source(content, e))
+	first := e.X
+	for sel, ok := first.(*ast.SelectorExpr); ok; sel, ok = first.(*ast.SelectorExpr) {
+		first = sel.X
 	}
-	if x, ok := e.X.(*ast.Ident); ok {
+	if x, ok := first.(*ast.Ident); ok {
 		if _, isLiteral := nameValue(x.Name); isLiteral {
 			return argument{}, fmt.Errorf("%s is a literal and has no fields: %s", x.Name, source(content, e))
 		}
+	}
+	if _, ok := e.X.(*ast.SelectorExpr); ok {
+		name, ok := dottedName(e)
+		if !ok {
+			return argument{}, notAllowed(content, e)
+		}
+		return argument{kind: argKey, text: name}, nil
 	}
 	f := newField(e)
 	if f == nil {

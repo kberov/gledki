@@ -67,7 +67,10 @@ var parseCallCases = []parseCallCase{
 	{"true", "", ""},
 	{"If(a, inv.Total)", "If(key:a, field:inv.Total)", ""},
 	{"If(a, inv .  Total)", "If(key:a, field:inv.Total)", ""},
-	{"If(a, x.y.z)", "", "only one level of dot notation is supported: x.y.z"},
+	{"If(a, x.y.z)", "If(key:a, key:x.y.z)", ""},
+	{"If(a, x . y .z)", "If(key:a, key:x.y.z)", ""},
+	{"If(a, nil.y.z)", "", "nil is a literal and has no fields: nil.y.z"},
+	{"If(a, (b).y.z)", "", "(b).y.z is not allowed in a call"},
 	{"If(a, nil.X)", "", "nil is a literal and has no fields: nil.X"},
 	{"If(a, true.X)", "", "true is a literal and has no fields: true.X"},
 	{"If(a, false.X)", "", "false is a literal and has no fields: false.X"},
@@ -121,8 +124,6 @@ var compileCallErrorCases = []struct{ name, page, want string }{
 	{"number as a key of Set", "${Set(3, u)}", "Set(3, u): argument 1: 3 does not fit string"},
 	{"number too large", "${If(u, 1e1000000000)}",
 		"If(u, 1e1000000000): argument 2: cannot read 1e1000000000"},
-	{"two levels", "\n${If(a.b.c, `x`)}",
-		"page.htm, line 2: only one level of dot notation is supported: a.b.c"},
 	{"string for bytes", "${Raw(`text`)}", "Raw(`text`): argument 1: `text` does not fit []uint8"},
 }
 
