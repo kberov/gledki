@@ -141,3 +141,18 @@ func TestSetDeepLimit(t *testing.T) {
 		t.Errorf("a map in itself: panic %q, want %q", got, want)
 	}
 }
+
+// BenchmarkSetDeep measures SetDeep for the tree of the page Deep of
+// BenchmarkCompare in gledki: the cost of flattening, when the data comes anew
+// for every execution. The stash is made anew too, as for every request.
+func BenchmarkSetDeep(b *testing.B) {
+	data := map[string]any{"spec": map[string]any{
+		"name":  "shop",
+		"env":   map[string]any{"region": "eu-west-1", "account": "123456789"},
+		"image": map[string]any{"repo": "nginx", "tag": "1.27"},
+	}}
+	b.ReportAllocs()
+	for b.Loop() {
+		SetDeep(map[string]any{}, "app", data)
+	}
+}

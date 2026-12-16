@@ -27,6 +27,19 @@ type compareCase struct {
 	// the stash. The engine stavki calls it for every execution, as a program
 	// would for every request.
 	stavki func(Stash) stavki.TagFunc
+	// stash makes the stash of the page for every execution of Gledki,
+	// fasttemplate and stavki, as a program would for every request. When it
+	// is nil, they use [compareStash]. text/template always uses compareStash.
+	stash func() Stash
+}
+
+// stashOf returns the stash for one execution of the page `c` (see
+// [compareCase.stash]), or `shared`, when the page has no stash of its own.
+func stashOf(c compareCase, shared Stash) Stash {
+	if c.stash == nil {
+		return shared
+	}
+	return c.stash()
 }
 
 // stavkiTimes calls part n times and returns the parts, which it adds, in one
@@ -48,10 +61,74 @@ func stavkiList(part func() any) stavki.TagFunc {
 	return stavki.Tag("ul", nil, stavkiTimes(5, func(parts []any) []any { return append(parts, part()) }))
 }
 
-// compareStash is the data of every page of [compareCases].
-var compareStash = Stash{"u": true, "t": "1", "v": "value", "n": 12345, "f": compareTagFunc,
-	"user":  &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana", Enabled: true},
-	"items": compareItems}
+// compareStash is the data of every page of [compareCases]. The tree of the
+// page Deep is under the key app, for text/template, and flattened with
+// [SetDeep], for the other engines.
+var compareStash = func() Stash {
+	s := Stash{"u": true, "t": "1", "v": "value", "n": 12345, "f": compareTagFunc,
+		"user":  &compareUser{FirstName: "Ana", LastName: "Petrova", Email: "ana at example", LoginName: "ana", Enabled: true},
+		"items": compareItems}
+	SetDeep(s, "app", compareDeep())
+	return s
+}()
+
+// compareDeep returns the tree of the page Deep, as encoding/json makes it from
+// settings: maps in maps. Its leaves are strings, because fasttemplate panics
+// on a number.
+func compareDeep() map[string]any {
+	return map[string]any{"spec": map[string]any{
+		"name":  "shop",
+		"env":   map[string]any{"region": "eu-west-1", "account": "123456789"},
+		"image": map[string]any{"repo": "nginx", "tag": "1.27"},
+	}}
+}
+
+// compareDeepData is the tree of the page DeepFresh. It is made once, as data
+// parsed before; the page flattens it for every execution.
+var compareDeepData = compareDeep()
+
+// freshDeepStash is the stash of the page DeepFresh: a new one with the tree
+// flattened, as for every request with new data.
+func freshDeepStash() Stash {
+	s := Stash{}
+	SetDeep(s, "app", compareDeepData)
+	return s
+}
+
+// deepCompareCase returns a page of deep data with the name `name` and the
+// stash `stash` (see [compareCase.stash]).
+func deepCompareCase(name string, stash func() Stash) compareCase {
+	return compareCase{name: name,
+		gledki: page(deepPage("<p>${", "}</p>")),
+		ft:     deepPage("<p>${", "}</p>"),
+		std:    deepPage("<p>{{.", "}}</p>"),
+		stavki: func(s Stash) stavki.TagFunc {
+			return stavkiTimes(4, func(parts []any) []any {
+				for _, name := range compareDeepNames {
+					parts = append(parts, stavki.P(nil, s[name]))
+				}
+				return parts
+			})
+		},
+		stash: stash}
+}
+
+// compareDeepNames are the five leaves of [compareDeep], which the page Deep
+// writes four times.
+var compareDeepNames = []string{"app.spec.name", "app.spec.env.region", "app.spec.env.account",
+	"app.spec.image.repo", "app.spec.image.tag"}
+
+// deepPage returns the page Deep: the five leaves four times, each in
+// before + name + after.
+func deepPage(before, after string) string {
+	var b strings.Builder
+	for range 4 {
+		for _, name := range compareDeepNames {
+			b.WriteString(before + name + after)
+		}
+	}
+	return b.String()
+}
 
 // compareItems are the five items of the page Each. Every item shadows the key
 // v of the page, so the page measures also how the item is laid over the
@@ -125,6 +202,8 @@ var compareCases = []compareCase{
 					stavki.P(nil, u.Email), stavki.P(nil, u.LoginName))
 			})
 		}},
+	deepCompareCase("Deep", nil),
+	deepCompareCase("DeepFresh", freshDeepStash),
 	{name: "IfElse",
 		gledki: page(strings.Repeat("<p>${IfElse(u, `a`, `b`)}</p>", 20)),
 		std:    strings.Repeat("<p>{{if .u}}a{{else}}b{{end}}</p>", 20),
@@ -207,7 +286,7 @@ var compareEngines = []compareEngine{
 		writeFiles(tb, root, c.gledki)
 		tpls := newIn(tb, root, tagsPair)
 		return func(w io.Writer) error {
-			_, err := tpls.Exec(w, "page", compareStash)
+			_, err := tpls.Exec(w, "page", stashOf(c, compareStash))
 			return err
 		}
 	}},
@@ -216,7 +295,7 @@ var compareEngines = []compareEngine{
 			return nil
 		}
 		return func(w io.Writer) error {
-			_, err := c.stavki(compareStash)(w, "page")
+			_, err := c.stavki(stashOf(c, compareStash))(w, "page")
 			return err
 		}
 	}},
@@ -229,7 +308,7 @@ var compareEngines = []compareEngine{
 			tb.Fatal(err)
 		}
 		return func(w io.Writer) error {
-			_, err := t.Execute(w, ftCompareStash)
+			_, err := t.Execute(w, stashOf(c, ftCompareStash))
 			return err
 		}
 	}},
@@ -271,12 +350,14 @@ func TestCompareSameOutput(t *testing.T) {
 
 // BenchmarkCompare compares Gledki with stavki and text/template on the same
 // pages: 20 values, 20 TagFuncs, 20 numbers, 20 fields of a struct, 20
+// values of deep data (flattened with SetDeep once, and flattened anew for
+// every execution, except for text/template, which reads the tree), 20
 // choices, 20 choices by a field of a struct, 20 calls of a function and 5
 // parts (Gledki with Exec, with Exec of parts with a choice, and with
 // include). stavki
 // builds each page in Go, without a template, anew for every execution.
-// fasttemplate itself, without Gledki, executes only the pages with values and
-// TagFuncs.
+// fasttemplate itself, without Gledki, executes only the pages with values,
+// TagFuncs and deep data.
 //
 //	go test -run XXX -bench Compare -count 6 . | tee compare.txt
 //	benchstat -col /engine compare.txt

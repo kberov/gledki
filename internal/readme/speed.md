@@ -5,8 +5,8 @@ Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
 (trixie)). stavki has no template: the page is built in Go with
 [stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
 execution, as a program would do for every request. fasttemplate itself,
-without Gledki, executes only the pages with values and TagFuncs, because it
-has no numbers, fields, calls, Exec, include or loops:
+without Gledki, executes only the pages with values, TagFuncs and deep data,
+because it has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
@@ -14,6 +14,8 @@ has no numbers, fields, calls, Exec, include or loops:
 | 20 TagFuncs                            | 0.62µs, 0 allocs | 4.2µs, 42 allocs | 0.62µs, 0 allocs | 10.5µs, 42 allocs  |
 | 20 numbers                             | 1.5µs, 20 allocs | 5.1µs, 62 allocs | –                | 6.4µs, 42 allocs   |
 | 20 fields of a struct (`user.Email`)   | 2.2µs, 0 allocs  | 4.8µs, 64 allocs | –                | 10.8µs, 62 allocs  |
+| 20 deep values (`app.spec.env.region`) | 0.71µs, 0 allocs | 4.8µs, 45 allocs | 1.3µs, 20 allocs | 15.0µs, 154 allocs |
+| the same, with `SetDeep` every time    | 2.9µs, 13 allocs | 7.3µs, 58 allocs | 3.7µs, 33 allocs | 15.2µs, 154 allocs |
 | 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.5µs, 42 allocs   |
 | 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | 4.7µs, 62 allocs | –                | 7.5µs, 42 allocs   |
 | 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
@@ -26,6 +28,13 @@ has no numbers, fields, calls, Exec, include or loops:
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
+
+For deep data text/template reads the tree of maps itself, while Gledki,
+fasttemplate and stavki read the keys that `SetDeep` makes. In the first row
+the keys are made once, as for data that is written many times. In the second
+row a new stash is made and the tree is flattened for every execution, as for
+new data in every request: Gledki is still five times faster than
+text/template. `BenchmarkSetDeep` in stavki measures `SetDeep` alone.
 
 A template is the fastest, because its text is ready and only the values are
 written in it. But dynamic HTML can be made even with the help of stavki
