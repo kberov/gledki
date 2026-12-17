@@ -164,6 +164,7 @@ func init() {
 		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    setBuiltin(),
 		"Each":   StashFunc2(Each).b,
+		"Get":    getBuiltin(),
 	}
 }
 
@@ -212,6 +213,16 @@ func runUnless(_ *execution, w io.Writer, c *call, args []any) (int, error) {
 // in the package documentation). It calls [stavki.Set].
 func Set(s Stash, key string, v any) TagFunc {
 	return stavki.Set(s, key, v)
+}
+
+// SetDeep flattens the tree `v`, for example parsed from JSON or YAML, into
+// the stash `s` under `key`: every node and leaf gets a key with its whole
+// path, so ${app.spec.namePrefix} and ${app.spec.ports.0} are ordinary
+// placeholders, and a list of maps is ready for Each (see Deep data in the
+// package documentation). It is only for Go: in a template it is an unknown
+// function. It calls [stavki.SetDeep].
+func SetDeep(s Stash, key string, v any) {
+	stavki.SetDeep(s, key, v)
 }
 
 // run runs the call `c` in the execution `e` and writes its output to `w`.
@@ -293,15 +304,33 @@ func (c *call) tagFunc(e *execution) TagFunc {
 
 // arg returns the argument `i` of the call `c` from its values `args` as a
 // `T`. A nil value is returned as the zero `T`, when `T` is an interface type
-// (`any`), so a missing stash key reaches such a parameter as nil. Any other
+// (`any`), so a missing stash key reaches such a parameter as nil. An empty
+// []any is no items for a []Stash parameter (see [noItems]). Any other
 // value, which is not a `T`, panics with the call and the argument: a missing
 // bool silently taken as false would hide a typo in the template.
 func arg[T any](c *call, args []any, i int) T {
 	v, ok := args[i].(T)
 	if !ok && (args[i] != nil || any(v) != nil) {
+		if noItems(args[i], v) {
+			return v
+		}
 		panic(fmt.Sprintf("%s: argument %d (%s) is %T, not %T", c.text, i+1, c.args[i].text, args[i], v))
 	}
 	return v
+}
+
+// noItems reports whether the argument `a` is an empty []any and the
+// parameter, whose zero value is `zero`, is a []Stash. Such an argument fits:
+// it is no items.
+//
+// Why it exists: [stavki.SetDeep] cannot know, whether an empty list from
+// JSON or YAML is a list of maps for Each or a list of leaves for a function,
+// so it leaves it a []any. It is checked only when the argument does not fit,
+// so a fitting argument costs nothing more.
+func noItems(a, zero any) bool {
+	list, isList := a.([]any)
+	_, isItems := zero.([]Stash)
+	return isList && len(list) == 0 && isItems
 }
 
 // errUnknownFunc is wrapped by the error of [parseCall] for a call of a
@@ -444,17 +473,26 @@ func callArgument(content string, ce *ast.CallExpr, outer *call, i int) (argumen
 	return argument{kind: kind, text: c.text, call: c, to: to}, nil
 }
 
-// fieldArgument makes an argument from a dotted name (see [newField]). Two
-// mistakes have errors of their own: more than one dot (a.b.c), and true,
-// false or nil before the dot.
+// fieldArgument makes an argument from a dotted name (see [newField]). A name
+// with more dots (a.b.c) is a stash key with the whole path (see
+// [dottedName]). true, false or nil before the first dot is an error of its
+// own.
 func fieldArgument(content string, e *ast.SelectorExpr) (argument, error) {
-	if _, ok := e.X.(*ast.SelectorExpr); ok {
-		return argument{}, fmt.Errorf("only one level of dot notation is supported: %s", source(content, e))
+	first := e.X
+	for sel, ok := first.(*ast.SelectorExpr); ok; sel, ok = first.(*ast.SelectorExpr) {
+		first = sel.X
 	}
-	if x, ok := e.X.(*ast.Ident); ok {
+	if x, ok := first.(*ast.Ident); ok {
 		if _, isLiteral := nameValue(x.Name); isLiteral {
 			return argument{}, fmt.Errorf("%s is a literal and has no fields: %s", x.Name, source(content, e))
 		}
+	}
+	if _, ok := e.X.(*ast.SelectorExpr); ok {
+		name, ok := dottedName(e)
+		if !ok {
+			return argument{}, notAllowed(content, e)
+		}
+		return argument{kind: argKey, text: name}, nil
 	}
 	f := newField(e)
 	if f == nil {

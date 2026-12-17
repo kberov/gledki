@@ -81,6 +81,48 @@ func newField(expr ast.Expr) *field {
 	return &field{text: key.Name + "." + sel.Sel.Name, key: key.Name, name: sel.Sel.Name}
 }
 
+// dottedName returns the name `a.b.c` of the expression `expr`, when it is
+// only names joined with dots, without the spaces, new lines and comments
+// around the dots. ok is false for anything else.
+//
+// Why it exists: a name with more than one dot is not a field, but a stash key
+// with the whole path, as [stavki.SetDeep] makes it. It must be written the
+// same way in a tag and in an argument, so the spaces are removed as for a
+// field.
+func dottedName(expr ast.Expr) (name string, ok bool) {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name, true
+	case *ast.SelectorExpr:
+		x, ok := dottedName(e.X)
+		if !ok {
+			return "", false
+		}
+		return x + "." + e.Sel.Name, true
+	}
+	return "", false
+}
+
+// deepName returns the tag content `content` as a name with more than one
+// dot, without spaces (see [dottedName]). ok is false for any other content.
+func deepName(content string) (string, bool) {
+	if strings.Count(content, ".") < 2 {
+		return "", false
+	}
+	expr, err := parser.ParseExpr(content)
+	if err != nil {
+		return "", false
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	if _, ok := sel.X.(*ast.SelectorExpr); !ok {
+		return "", false
+	}
+	return dottedName(expr)
+}
+
 // find returns the field from `stash` and its place. The place is nil, when
 // there is no value: the stash has no struct or pointer to a struct under the
 // key (also when the pointer is nil), the struct has no such exported field,

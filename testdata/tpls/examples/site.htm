@@ -1,0 +1,3 @@
+<h1>${site.title}</h1>
+<p>by ${site.author.name}</p>
+<nav>${Each(site.menu, Exec(`examples/menu_item`))}</nav>

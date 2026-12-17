@@ -1,0 +1,5 @@
+name: ${app.spec.namePrefix}-web
+replicas: ${app.spec.replicas}
+port: ${app.spec.ports.0}
+${If(app.spec.tls, `tls: on`)}
+containers:${Each(app.spec.containers, Exec(`examples/container`))}

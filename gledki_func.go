@@ -28,8 +28,8 @@ var builtinsRead atomic.Bool
 // ${Selected(`currency`, `EUR`)}. Register the functions in init() (or in
 // main before the first compile): Func panics, when any template was already
 // compiled, when `name` is not a Go identifier or is already registered (also
-// the builtins If, IfElse, Unless, Exec and Set), and when `fn` holds no
-// function (the zero [Function]).
+// the builtins If, IfElse, Unless, Exec, Set, Each and Get), and when `fn`
+// holds no function (the zero [Function]).
 //
 // Func is not safe for concurrent use. The init() functions of a program run
 // one after another in one goroutine, before main, so registering there is

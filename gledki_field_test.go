@@ -156,7 +156,14 @@ type compileFieldCase struct{ page, want string }
 var compileFieldCases = []compileFieldCase{
 	{"[${ user .  FirstName }]", "[${user.FirstName}]"},
 	{"[${us er.FirstName}]", "[${us er.FirstName}]"},
-	{"[${a . b . c}]", "[${a . b . c}]"},
+	{"[${a . b . c}]", "[${a.b.c}]"},
+	{"[${ a . b .\n c }]", "[${a.b.c}]"},
+	{"[${a.list.0}]", "[${a.list.0}]"},
+	{"[${ a . list . 0 }]", "[${a . list . 0}]"},
+	{"[${a . b + c . d}]", "[${a . b + c . d}]"},
+	{"[${a . b . c d}]", "[${a . b . c d}]"},
+	{"[${(a) . b . c}]", "[${(a) . b . c}]"},
+	{"[${(a . b) . c}]", "[${(a . b) . c}]"},
 	{"[${If(u, `a . b`)}]", "[${If(u, `a . b`)}]"},
 }
 
@@ -191,6 +198,8 @@ var fieldTagCases = []callCase{
 		stash: Stash{"потребител": cyrillic{"Ана"}}, want: "[Ана]"},
 	{name: "two levels", files: page("[${a.b.c}]"), stash: Stash{"a": newPerson()}, want: "[]"},
 	{name: "two levels as a key", files: page("[${a.b.c}]"), stash: Stash{"a.b.c": "key"}, want: "[key]"},
+	{name: "two levels with spaces", files: page("[${ a . b . c }]"), stash: Stash{"a.b.c": "key"}, want: "[key]"},
+	{name: "a number of a list", files: page("[${a.list.0}]"), stash: Stash{"a.list.0": 80}, want: "[80]"},
 	{name: "a key named nil", files: page("[${nil.FirstName}]"),
 		stash: Stash{"nil": newPerson()}, want: "[Ana]"},
 	// where the value comes from
@@ -514,6 +523,10 @@ func TestFieldsConcurrent(t *testing.T) {
 
 // fieldArgumentCases are the cases of [TestFieldArguments].
 var fieldArgumentCases = []callCase{
+	{name: "two levels are a key", files: page("[${If(a.b.c, `x`)}]"), stash: Stash{"a.b.c": true}, want: "[x]"},
+	{name: "two levels with spaces", files: page("[${If(u, a . b .c)}]"),
+		stash: Stash{"u": true, "a.b.c": "key"}, want: "[key]"},
+	{name: "two levels missing", files: page("[${If(u, a.b.c)}]"), stash: Stash{"u": true}, want: "[]"},
 	{name: "written", files: page("[${If(u, user.FirstName)}]"), stash: userStash(), want: "[Ana]"},
 	{name: "condition", files: page("[${If(user.Enabled, `x`)}]"), stash: userStash(), want: "[x]"},
 	{name: "own type", files: page("${Type(user.ID)}|${Type(user.Code)}"),

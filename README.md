@@ -60,8 +60,10 @@ See the tests and sample templates for usage examples.
     for every item, as a for loop in Go; Each is also exported. A function of
     the user can take a call not yet run with a parameter of type [Deferred]
     and write its own loop.
-  - Dot notation `user.FirstName`. TODO: many levels of objects, maybe again
-    up to [Gledki.IncludeLimit].
+  - Dot notation `user.FirstName` for the fields of a struct in the stash.
+  - Deep data from JSON or YAML: [SetDeep] flattens it into the stash, so
+    ${schema.spec.namePrefix} and ${schema.spec.ports.0} are ordinary
+    placeholders (see Deep data).
   - Functions, provided by the user.
   - More output types. In addition to the types supported by fasttemplate,
     Gledki also writes integers and floats. A function of the user can take a
@@ -101,8 +103,8 @@ Gledki, stavki and text/template (i5-6300U, Go 1.27.4, Debian GNU/Linux 13
 (trixie)). stavki has no template: the page is built in Go with
 [stavki](https://pkg.go.dev/github.com/kberov/gledki/stavki), anew for every
 execution, as a program would do for every request. fasttemplate itself,
-without Gledki, executes only the pages with values and TagFuncs, because it
-has no numbers, fields, calls, Exec, include or loops:
+without Gledki, executes only the pages with values, TagFuncs and deep data,
+because it has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
@@ -110,6 +112,8 @@ has no numbers, fields, calls, Exec, include or loops:
 | 20 TagFuncs                            | 0.62µs, 0 allocs | 4.2µs, 42 allocs | 0.62µs, 0 allocs | 10.5µs, 42 allocs  |
 | 20 numbers                             | 1.5µs, 20 allocs | 5.1µs, 62 allocs | –                | 6.4µs, 42 allocs   |
 | 20 fields of a struct (`user.Email`)   | 2.2µs, 0 allocs  | 4.8µs, 64 allocs | –                | 10.8µs, 62 allocs  |
+| 20 deep values (`app.spec.env.region`) | 0.71µs, 0 allocs | 4.8µs, 45 allocs | 1.3µs, 20 allocs | 15.0µs, 154 allocs |
+| the same, with `SetDeep` every time    | 2.9µs, 13 allocs | 7.3µs, 58 allocs | 3.7µs, 33 allocs | 15.2µs, 154 allocs |
 | 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.5µs, 42 allocs   |
 | 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | 4.7µs, 62 allocs | –                | 7.5µs, 42 allocs   |
 | 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
@@ -122,6 +126,13 @@ has no numbers, fields, calls, Exec, include or loops:
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
 benchstat -col /engine compare.txt
 ```
+
+For deep data text/template reads the tree of maps itself, while Gledki,
+fasttemplate and stavki read the keys that `SetDeep` makes. In the first row
+the keys are made once, as for data that is written many times. In the second
+row a new stash is made and the tree is flattened for every execution, as for
+new data in every request: Gledki is still five times faster than
+text/template. `BenchmarkSetDeep` in stavki measures `SetDeep` alone.
 
 A template is the fastest, because its text is ready and only the values are
 written in it. But dynamic HTML can be made even with the help of stavki
@@ -242,8 +253,10 @@ The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
 file with the same stash and writes its output, like [Gledki.Exec]), [Set]
 (${Set(`key`, value)} writes the value under key in the stash and writes
-nothing to the output) and [Each] (${Each(items, Exec(`row`))} writes the row
-for every item).
+nothing to the output), [Each] (${Each(items, Exec(`row`))} writes the row
+for every item) and Get (${Get(`app.spec.type`)} returns the value of the
+stash key "app.spec.type", which Go does not read as a name; see Dot
+notation).
 
 The condition of If, IfElse and Unless must be a boolean value in the stash, a
 struct field of type `bool`, `true` or `false`, or a call of a function of the
@@ -336,11 +349,41 @@ In the arguments of a call the spaces stay in the text of the call that the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
 user.FirstName.
 
-There is only one dot. Any other tag, also with more dots (${a.b.c}), is an
-ordinary placeholder. As arguments, more dots are a compile error, and so are
-nil.X, true.X and false.X, because nil, true and false are literals there:
+A field is only one dot deep. A name with more dots, ${a.b.c}, is a stash key
+with the whole path, as [SetDeep] makes it (see Deep data), in a tag and in an
+argument: ${If(a.b.c, `x`)} takes the value of the key "a.b.c". The spaces
+around its dots are removed too: ${ a . b . c } becomes ${a.b.c}. As
+arguments, nil.X, true.X and false.X are a compile error, also with more dots,
+because nil, true and false are literals there:
 
-	template file path/to/page.htm, line 2: only one level of dot notation is supported: a.b.c
+	template file path/to/page.htm, line 2: nil is a literal and has no fields: nil.X
+
+A part, which is not a name, can be only in a tag, where it is written as it
+is, because Go does not read it as a name: the number in ${a.list.0}, a key
+with a dash, such as ${app.spec.node-name}, and a key, which is a keyword of
+Go, such as ${app.spec.type} (type, default, range, select, func, map …).
+Such a key cannot be an argument: ${If(app.spec.type, `x`)} is a compile
+error ("expected selector or type assertion, found 'type'"), and in a tag
+with spaces, ${ app . spec . type }, it writes nothing. In such cases use the
+builtin function Get, which takes the key name as a string:
+
+	${If(Get(`app.spec.type`), `x`)}
+	${Each(Get(`app.node-pools`), Exec(`pool`))}
+
+Use Get only for such a key. For any other key write the name itself,
+${If(app.tls, `x`)}, and not ${If(Get(`app.tls`), `x`)}:
+
+  - the name is shorter and faster: Get is one call more;
+  - for a field of a struct in the stash, such as user.Name, only the name
+    works: Get(`user.Name`) looks only for the stash key "user.Name";
+  - Set keeps a call, not its result (see How a call runs):
+    ${Set(`on`, app.tls)} puts the bool in on, and ${If(on, `x`)} works;
+    ${Set(`on`, Get(`app.tls`))} puts the call in on, and ${If(on, `x`)}
+    panics, because on is a TagFunc, not a bool.
+
+In a tag alone Get is not needed: ${app.spec.type} writes the value of the
+key. A [TagFunc] under the key gets the key as its tag, as without Get, and
+Get passes it to a function as a value, without running it.
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
@@ -426,10 +469,73 @@ reasons that may not be obvious:
   - Methods are not supported, and they do not hide fields. In Go a method hides
     a field with the same name that is embedded deeper, and on the same level
     the name is ambiguous. Here the field is used.
-  - There is only one dot, and there are no parentheses around the names.
+  - A field is only one dot deep; more dots are a stash key with the whole
+    path. There are no parentheses around the names.
   - Because the tags are simply strings, in the tags ${nil.X}, ${true.X} and
     ${false.X} the name before the dot is a stash key, so ${true.X} writes the
     field X of the struct under the key "true".
+
+## Deep data
+
+Data, which the program has not seen before, for example settings parsed from
+JSON or YAML, is a tree of maps. [SetDeep] flattens it into the stash, once,
+in Go, before the execution: every node and leaf gets a key with its whole
+path. So the template takes only what it needs, without any new syntax, and
+every placeholder is one lookup in a map, as fast as any other value:
+
+	var data map[string]any
+	json.Unmarshal(settings, &data) // {"spec": {"namePrefix": "shop", "tls": true,
+	                                //  "ports": [443, 80], "containers": [{"name": "web"}]}}
+	stash := gledki.Stash{}
+	gledki.SetDeep(stash, "app", data)
+
+	// in a template file
+	name: ${app.spec.namePrefix}-web
+	port: ${app.spec.ports.0}
+	${If(app.spec.tls, `tls: on`)}
+	${Each(app.spec.containers, Exec(`container`))}
+
+	// container.htm: the keys of the item are its own
+	- ${name}
+
+The idea comes from kro ([https://kro.run]), whose resources are written with
+${schema.spec.namePrefix}; see the example SetDeep. SetDeep walks down through
+map\[string]any (like Stash) and map\[any]any with string keys (as
+gopkg.in/yaml.v2 makes it), and through \[]any:
+
+  - every map gets its key too, so a whole part can be passed to a function:
+    ${Bucket(app.spec.input)};
+  - every item of a list gets a key with its number: "app.spec.ports.0";
+  - a list, whose items are all maps, becomes a \[]Stash of flattened items,
+    ready for Each; any other list stays as it is, for a function, which takes
+    the whole list; an empty list stays a \[]any too, and Each, as any \[]Stash
+    parameter, takes it as no items, so the same template works with and
+    without items; a null instead of a list is a nil leaf, and Each panics
+    with it as with a missing key (encoding/json writes a nil slice of Go as
+    null): put an empty \[]any under its key in Go;
+  - everything else is a leaf and is written as any value in the stash (see
+    Values): a bool panics, when it is written, but can be a condition;
+    encoding/json makes every number a float64, written as 3 or 1000000; a
+    time.Time panics;
+  - a tree deeper than [stavki.DeepLimit] levels panics: a map, made in Go,
+    which contains itself, would never end. It is not [Gledki.IncludeLimit],
+    which limits nested executions.
+
+A key, a part of which is a keyword of Go, has a dash or is a number, such
+as "app.spec.type", is used in a tag as it is, ${app.spec.type}, and can be
+used as an argument with the builtin Get: ${If(Get(`app.spec.type`), `x`)}
+(see Dot notation).
+
+A template does not call methods. Put their results in the stash in Go
+(stash\["user.fullName"] = u.FullName()), register a function, which calls the
+method (see Functions of the user), or put the method itself in the tree as a
+TagFunc, when it has its signature: it runs only when the template reaches the
+tag (see the example SetDeep (Method)):
+
+	gledki.SetDeep(stash, "user", map[string]any{
+		"name":  u.Name,
+		"badge": gledki.TagFunc(u.WriteBadge),
+	})
 
 ## Literals
 
@@ -549,6 +655,11 @@ and call them like the builtins:
 
 	<option ${Selected(`currency`, `BGN`)}>BGN</option>
 
+A name can be registered only once in a program. When packages, for example
+plugins, register functions for the same templates, give their names a prefix
+of the package: ${shop\_Price(item)}. A dot cannot be in the name, because
+${shop.Price} is dot notation.
+
 A function that returns a bool can be the condition of If, IfElse and
 Unless. So a condition, however complex, is written in Go, and the template
 only names the answer. Gledki does not support operators on purpose: to
@@ -623,9 +734,10 @@ fasttemplate does not have it either:
 	                      there are items
 	break, continue       the function chooses the items before   ☕
 	                      it passes them to Each
-	fields: a.b.c, m.key  a function, or a key of its own in      ☕
-	                      the stash
-	methods: user.Name    a function, which calls the method      ☕
+	fields: a.b.c, m.key  SetDeep, a function, or a key of its    ☕
+	                      own in the stash (see Deep data)
+	methods: user.Name    a function, which calls the method, or  ☕
+	                      the method as a TagFunc (see Deep data)
 	index, slice, len     a function: ${Len(items)}               ☕
 	print, printf, html,  a function; for HTML stavki.Escape      ☕
 	js, urlquery
@@ -639,9 +751,6 @@ fasttemplate does not have it either:
 
 ☕ Implement it yourself in Go and use it as a [fasttemplate.TagFunc], as
 stavki does. This is how Gledki started to evolve.
-
-Chained dot notation (user.Address.City) and calls of methods, with the same
-rules as the functions of the user, may be added in a future release.
 
 [fasttemplate]: https://pkg.go.dev/github.com/valyala/fasttemplate
 [Gledki.Exec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Exec
@@ -659,9 +768,10 @@ rules as the functions of the user, may be added in a future release.
 [Unless]: https://pkg.go.dev/github.com/kberov/gledki#Unless
 [Each]: https://pkg.go.dev/github.com/kberov/gledki#Each
 [Deferred]: https://pkg.go.dev/github.com/kberov/gledki#Deferred
-[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
+[SetDeep]: https://pkg.go.dev/github.com/kberov/gledki#SetDeep
 [Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
 [Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
+[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [New]: https://pkg.go.dev/github.com/kberov/gledki#New
 [github.com/kberov/gledki/stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki
 [io.Writer]: https://pkg.go.dev/io#Writer
@@ -679,6 +789,8 @@ rules as the functions of the user, may be added in a future release.
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
+[https://kro.run]: https://kro.run
+[stavki.DeepLimit]: https://pkg.go.dev/github.com/kberov/gledki/stavki#DeepLimit
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
 [StashFunc1]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc1
 [StashFunc2]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc2
@@ -1013,6 +1125,117 @@ Output:
     <option >BGN</option>
     <option selected>EUR</option>
 </select>
+```
+
+### SetDeep
+
+SetDeep lets a template write data, which the program has not seen before:
+here the settings of an application, parsed from JSON, become a manifest in
+the spirit of Kubernetes. The idea comes from kro (https://kro.run), whose
+resources are written with ${schema.spec.namePrefix}. The template takes
+only what it needs: a name with a prefix, a number of a list, a condition
+and the list of containers, which Each goes through.
+
+```go
+var data map[string]any
+err := json.Unmarshal([]byte(`{"spec": {
+		"namePrefix": "shop",
+		"replicas": 3,
+		"tls": true,
+		"ports": [443, 80],
+		"containers": [
+			{"name": "web", "image": "nginx:1.27"},
+			{"name": "cache", "image": "redis:7"}]}}`), &data)
+if err != nil {
+	log.Fatal(err)
+}
+stash := gl.Stash{}
+gl.SetDeep(stash, "app", data)
+// examples/manifest.htm:
+// name: ${app.spec.namePrefix}-web
+// replicas: ${app.spec.replicas}
+// port: ${app.spec.ports.0}
+// ${If(app.spec.tls, `tls: on`)}
+// containers:${Each(app.spec.containers, Exec(`examples/container`))}
+// examples/container.htm (it starts with a new line):
+//
+//   - name: ${name}
+//     image: ${image}
+_, _ = newExamples().Exec(os.Stdout, "examples/manifest", stash)
+```
+
+Output:
+
+```text
+name: shop-web
+replicas: 3
+port: 443
+tls: on
+containers:
+  - name: web
+    image: nginx:1.27
+  - name: cache
+    image: redis:7
+```
+
+### SetDeep (Site)
+
+The settings of a site, kept in a JSON file, write its page: the title, the
+name of the author and the menu. A new item of the menu needs no change in
+Go.
+
+```go
+var site map[string]any
+err := json.Unmarshal([]byte(`{
+		"title": "Notes on Go",
+		"author": {"name": "Ana"},
+		"menu": [
+			{"label": "Home", "href": "/"},
+			{"label": "Archive", "href": "/archive"}]}`), &site)
+if err != nil {
+	log.Fatal(err)
+}
+stash := gl.Stash{}
+gl.SetDeep(stash, "site", site)
+// examples/site.htm:
+// <h1>${site.title}</h1>
+// <p>by ${site.author.name}</p>
+// <nav>${Each(site.menu, Exec(`examples/menu_item`))}</nav>
+// examples/menu_item.htm:
+// <a href="${href}">${label}</a>
+_, _ = newExamples().Exec(os.Stdout, "examples/site", stash)
+```
+
+Output:
+
+```text
+<h1>Notes on Go</h1>
+<p>by Ana</p>
+<nav><a href="/">Home</a><a href="/archive">Archive</a></nav>
+```
+
+### SetDeep (Method)
+
+A template does not call methods, but a tree made in Go can hold a method
+as a TagFunc. It runs only when the template reaches ${user.badge}, so the
+logic stays in Go and the template only says where its output goes.
+
+```go
+u := &deepUser{Name: "Ana", Admin: true}
+stash := gl.Stash{}
+gl.SetDeep(stash, "user", map[string]any{
+	"name":  u.Name,
+	"badge": gl.TagFunc(u.WriteBadge),
+})
+// examples/badge.htm:
+// <p>${user.name} ${user.badge}</p>
+_, _ = newExamples().Exec(os.Stdout, "examples/badge", stash)
+```
+
+Output:
+
+```text
+<p>Ana <b>admin</b></p>
 ```
 
 ### Deferred
