@@ -31,12 +31,12 @@ const DeepLimit = 100
 //
 // Everything else is a leaf and is written as it is: a string, a number, a
 // bool, nil, a TagFunc, a struct, a time.Time, a []string, a
-// map[string]string and so on. A list, whose items are all maps, or which is
-// empty, is written under its key as a []map[string]any, so that Each of
-// gledki can go through it: each item is a new map, in which the item is
-// flattened by the same rules, with keys of its own ("name", not
-// "containers.0.name"). Any other list is written as it is, for a function,
-// which takes the whole list.
+// map[string]string and so on. A list, whose items are all maps, is written
+// under its key as a []map[string]any, so that gledki.Each can go through
+// it: each item is a new map, in which the item is flattened by the same
+// rules, with keys of its own ("name", not "containers.0.name"). Any other
+// list, also an empty one, is written as it is, for a function, which takes
+// the whole list; gledki.Each takes an empty []any as no items.
 //
 // Note:
 //   - A bool leaf cannot be written by a template: as any bool in the stash
@@ -94,9 +94,13 @@ func setChildren(s map[string]any, top, prefix string, v any, depth int) {
 }
 
 // flatItems returns the items of the list `list` as flattened maps, when they
-// are all maps, or the list is empty (see [SetDeep]). `depth` is the depth of
-// the list.
+// are all maps (see [SetDeep]). An empty list is not changed: it stays a list
+// of leaves, for a function, which takes a []any. `depth` is the depth of the
+// list.
 func flatItems(list []any, top string, depth int) ([]map[string]any, bool) {
+	if len(list) == 0 {
+		return nil, false
+	}
 	items := make([]map[string]any, 0, len(list))
 	for _, item := range list {
 		switch item.(type) {

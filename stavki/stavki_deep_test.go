@@ -66,7 +66,7 @@ var deepCases = []deepCase{
 			"k.1.a": "x",
 		}},
 	{name: "empty list", key: "k", v: []any{},
-		want: map[string]any{"k": []map[string]any{}}},
+		want: map[string]any{"k": []any{}}},
 	{name: "yaml.v2 keys", key: "k", v: map[any]any{"a": "x", 1: "y"},
 		want: map[string]any{"k": map[any]any{"a": "x", 1: "y"}, "k.a": "x"}},
 	{name: "yaml.v2 items", key: "k", v: []any{map[any]any{"a": "x"}},

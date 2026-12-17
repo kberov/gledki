@@ -26,8 +26,15 @@ import "io"
 // the scope of the item: an item with a key of the same name shadows it, and
 // then the value of the item must be a call too (see [Deferred]).
 //
-// Empty or nil `items` write nothing. A missing key for `items` panics, as
-// any value, which is not a []Stash: a typo in its name must not go silently.
+// What Each does with `items`:
+//
+//   - An empty []Stash writes nothing.
+//   - A nil []Stash writes nothing.
+//   - In a template an empty []any writes nothing. This is what [SetDeep]
+//     would produce from an empty list from JSON or YAML.
+//   - In a template a missing key panics. Its name may be mistyped.
+//   - In a template a null from JSON panics. It looks like a missing key.
+//   - In a template any other value panics.
 //
 // From Go a function of the user can choose and prepare the items and pass
 // them to Each, with the Deferred it got (see the example).

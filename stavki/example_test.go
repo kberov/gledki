@@ -154,7 +154,7 @@ func Example_responseWriter() {
 // stash: here the settings of an application, parsed from JSON. Every node and
 // leaf gets a key with its whole path, so a template can write
 // ${app.spec.namePrefix} or ${app.spec.ports.0}. The list of containers
-// becomes a []map[string]any with flattened items, ready for Each of gledki.
+// becomes a []map[string]any with flattened items, ready for gledki.Each.
 func ExampleSetDeep() {
 	var data map[string]any
 	err := json.Unmarshal([]byte(`{"spec": {

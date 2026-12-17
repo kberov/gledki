@@ -281,13 +281,22 @@ user.FirstName.
 A field is only one dot deep. A name with more dots, ${a.b.c}, is a stash key
 with the whole path, as [SetDeep] makes it (see Deep data), in a tag and in an
 argument: ${If(a.b.c, `x`)} takes the value of the key "a.b.c". The spaces
-around its dots are removed too: ${ a . b . c } becomes ${a.b.c}. A part,
-which is not a name, such as the number in ${a.list.0}, can be only in a tag,
-where it is written as it is, because Go does not read it as a name. As
+around its dots are removed too: ${ a . b . c } becomes ${a.b.c}. As
 arguments, nil.X, true.X and false.X are a compile error, also with more dots,
 because nil, true and false are literals there:
 
 	template file path/to/page.htm, line 2: nil is a literal and has no fields: nil.X
+
+A part, which is not a name, can be only in a tag, where it is written as it
+is, because Go does not read it as a name: the number in ${a.list.0}, a key
+with a dash, such as ${app.spec.node-name}, and a key, which is a keyword of
+Go, such as ${app.spec.type} (type, default, range, select, func, map …).
+Such a key cannot be an argument: ${If(app.spec.type, `x`)} is a compile
+error ("expected selector or type assertion, found 'type'"), and in a tag
+with spaces, ${ app . spec . type }, it writes nothing. Give the value a key,
+which is a name, in Go, or let a function take it:
+
+	stash["app.spec.kind"] = stash["app.spec.type"]
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
@@ -404,15 +413,19 @@ every placeholder is one lookup in a map, as fast as any other value:
 
 The idea comes from kro (https://kro.run), whose resources are written with
 ${schema.spec.namePrefix}; see the example SetDeep. SetDeep walks down through
-map[string]any (also Stash) and map[any]any with string keys (as
+map[string]any (like Stash) and map[any]any with string keys (as
 gopkg.in/yaml.v2 makes it), and through []any:
 
   - every map gets its key too, so a whole part can be passed to a function:
     ${Bucket(app.spec.input)};
   - every item of a list gets a key with its number: "app.spec.ports.0";
-  - a list, whose items are all maps, or which is empty, becomes a []Stash of
-    flattened items, ready for Each; any other list stays as it is, for a
-    function, which takes the whole list;
+  - a list, whose items are all maps, becomes a []Stash of flattened items,
+    ready for Each; any other list stays as it is, for a function, which takes
+    the whole list; an empty list stays a []any too, and Each, as any []Stash
+    parameter, takes it as no items, so the same template works with and
+    without items; a null instead of a list is a nil leaf, and Each panics
+    with it as with a missing key (encoding/json writes a nil slice of Go as
+    null): put an empty []any under its key in Go;
   - everything else is a leaf and is written as any value in the stash (see
     Values): a bool panics, when it is written, but can be a condition;
     encoding/json makes every number a float64, written as 3 or 1000000; a

@@ -303,15 +303,33 @@ func (c *call) tagFunc(e *execution) TagFunc {
 
 // arg returns the argument `i` of the call `c` from its values `args` as a
 // `T`. A nil value is returned as the zero `T`, when `T` is an interface type
-// (`any`), so a missing stash key reaches such a parameter as nil. Any other
+// (`any`), so a missing stash key reaches such a parameter as nil. An empty
+// []any is no items for a []Stash parameter (see [noItems]). Any other
 // value, which is not a `T`, panics with the call and the argument: a missing
 // bool silently taken as false would hide a typo in the template.
 func arg[T any](c *call, args []any, i int) T {
 	v, ok := args[i].(T)
 	if !ok && (args[i] != nil || any(v) != nil) {
+		if noItems(args[i], v) {
+			return v
+		}
 		panic(fmt.Sprintf("%s: argument %d (%s) is %T, not %T", c.text, i+1, c.args[i].text, args[i], v))
 	}
 	return v
+}
+
+// noItems reports whether the argument `a` is an empty []any and the
+// parameter, whose zero value is `zero`, is a []Stash. Such an argument fits:
+// it is no items.
+//
+// Why it exists: [stavki.SetDeep] cannot know, whether an empty list from
+// JSON or YAML is a list of maps for Each or a list of leaves for a function,
+// so it leaves it a []any. It is checked only when the argument does not fit,
+// so a fitting argument costs nothing more.
+func noItems(a, zero any) bool {
+	list, isList := a.([]any)
+	_, isItems := zero.([]Stash)
+	return isList && len(list) == 0 && isItems
 }
 
 // errUnknownFunc is wrapped by the error of [parseCall] for a call of a
