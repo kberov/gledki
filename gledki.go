@@ -184,8 +184,10 @@ The builtins are [If], [IfElse], [Unless] (the opposite of If, since a
 condition cannot be negated in a template), Exec (it executes another template
 file with the same stash and writes its output, like [Gledki.Exec]), [Set]
 (${Set(`key`, value)} writes the value under key in the stash and writes
-nothing to the output) and [Each] (${Each(items, Exec(`row`))} writes the row
-for every item).
+nothing to the output), [Each] (${Each(items, Exec(`row`))} writes the row
+for every item) and Get (${Get(`app.spec.type`)} returns the value of the
+stash key "app.spec.type", which Go does not read as a name; see Dot
+notation).
 
 The condition of If, IfElse and Unless must be a boolean value in the stash, a
 struct field of type `bool`, `true` or `false`, or a call of a function of the
@@ -293,10 +295,26 @@ with a dash, such as ${app.spec.node-name}, and a key, which is a keyword of
 Go, such as ${app.spec.type} (type, default, range, select, func, map …).
 Such a key cannot be an argument: ${If(app.spec.type, `x`)} is a compile
 error ("expected selector or type assertion, found 'type'"), and in a tag
-with spaces, ${ app . spec . type }, it writes nothing. Give the value a key,
-which is a name, in Go, or let a function take it:
+with spaces, ${ app . spec . type }, it writes nothing. In such cases use the
+builtin function Get, which takes the key name as a string:
 
-	stash["app.spec.kind"] = stash["app.spec.type"]
+	${If(Get(`app.spec.type`), `x`)}
+	${Each(Get(`app.node-pools`), Exec(`pool`))}
+
+Use Get only for such a key. For any other key write the name itself,
+${If(app.tls, `x`)}, and not ${If(Get(`app.tls`), `x`)}:
+
+  - the name is shorter and faster: Get is one call more;
+  - for a field of a struct in the stash, such as user.Name, only the name
+    works: Get(`user.Name`) looks only for the stash key "user.Name";
+  - Set keeps a call, not its result (see How a call runs):
+    ${Set(`on`, app.tls)} puts the bool in on, and ${If(on, `x`)} works;
+    ${Set(`on`, Get(`app.tls`))} puts the call in on, and ${If(on, `x`)}
+    panics, because on is a TagFunc, not a bool.
+
+In a tag alone Get is not needed: ${app.spec.type} writes the value of the
+key. A [TagFunc] under the key gets the key as its tag, as without Get, and
+Get passes it to a function as a value, without running it.
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
@@ -433,6 +451,11 @@ gopkg.in/yaml.v2 makes it), and through []any:
   - a tree deeper than [stavki.DeepLimit] levels panics: a map, made in Go,
     which contains itself, would never end. It is not [Gledki.IncludeLimit],
     which limits nested executions.
+
+A key, a part of which is a keyword of Go, has a dash or is a number, such
+as "app.spec.type", is used in a tag as it is, ${app.spec.type}, and can be
+used as an argument with the builtin Get: ${If(Get(`app.spec.type`), `x`)}
+(see Dot notation).
 
 A template does not call methods. Put their results in the stash in Go
 (stash["user.fullName"] = u.FullName()), register a function, which calls the

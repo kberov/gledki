@@ -164,6 +164,7 @@ func init() {
 		"Exec":   {params: []param{paramOf[string]()}, run: runExec},
 		"Set":    setBuiltin(),
 		"Each":   StashFunc2(Each).b,
+		"Get":    getBuiltin(),
 	}
 }
 
