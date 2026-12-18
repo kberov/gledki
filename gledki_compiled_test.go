@@ -21,7 +21,7 @@ func TestExecuteKeepsParsedTemplate(t *testing.T) {
 	}
 	fullPath := fullPathOf(t, tpls, "page")
 	compiledT1, ok := tpls.compiled.load(fullPath)
-	if !ok || compiledT1.tpl == nil {
+	if !ok || compiledT1.steps == nil {
 		t.Fatalf("no parsed template in memory: %v %#v", ok, compiledT1)
 	}
 	if got := execute(t, tpls, "page", Stash{"title": "B"}); got != "<p>B</p>" {
@@ -36,7 +36,7 @@ func TestExecuteKeepsParsedTemplate(t *testing.T) {
 	if got := execute(t, tpls, "page", Stash{"title": "C"}); got != "<p>C</p>" {
 		t.Fatalf("from the compiled file: got %q", got)
 	}
-	if compiledT3, ok := tpls.compiled.load(fullPath); !ok || compiledT3.tpl == nil {
+	if compiledT3, ok := tpls.compiled.load(fullPath); !ok || compiledT3.steps == nil {
 		t.Fatal("the compiled file must be parsed and kept in memory")
 	}
 }
@@ -71,7 +71,7 @@ func TestCompileUnclosedTag(t *testing.T) {
 		out.String() != "Price 1\n<script>var a = \"${\";</script>" {
 		t.Fatalf("Exec: got %q, %v", out.String(), err)
 	}
-	if compiledT, ok := tpls.compiled.load(fullPathOf(t, tpls, "page")); !ok || compiledT.tpl != nil {
+	if compiledT, ok := tpls.compiled.load(fullPathOf(t, tpls, "page")); !ok || !compiledT.unclosed {
 		t.Fatal("the compiled template without a parsed template must be kept in memory")
 	}
 	if msg := panicMessage(func() { tpls.MustCompile("page") }); !strings.Contains(msg, "page.htm, line 2") {

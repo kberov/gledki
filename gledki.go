@@ -158,12 +158,12 @@ The documentation uses these words for the different notions of a template:
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
     `view.htmc`) next to the template file, so it is inside the roots too. It
     contains the compiled text.
-  - parsed template: a [fasttemplate.Template] object, made from a compiled
-    text. In it every placeholder is already found, so executing it only
-    writes the output.
-  - compiled template: the compiled text together with its parsed template
-    and the ready calls (see Calls) and dotted names (see Dot notation) in
-    it, kept in memory. It only exists during runtime (for now).
+  - parsed template: the steps of a compiled text – its pieces and the tags
+    between them, with the ready call (see Calls) or dotted name (see Dot
+    notation) of each tag next to it. They are made once, so executing them
+    only writes the output.
+  - compiled template: the compiled text together with its parsed template,
+    kept in memory. It only exists during runtime (for now).
 
 # Roots
 
@@ -942,16 +942,15 @@ be executed with [Gledki.Exec]. This means:
     checked: a wrong call is an error with the template file and the line; a
     call of an unknown function stays a placeholder and is logged as a
     warning, like a start delimiter without an end delimiter.
-  - The compiled text is parsed into a parsed template (a
-    [fasttemplate.Template] object): every placeholder is found once, so that
-    executing it later only writes the output.
+  - The compiled text is parsed into a parsed template (its steps): every
+    placeholder is found once, so that executing it later only writes the
+    output.
   - Every template text (of the template file, of its wrapper and of the
     included files) is checked for a start delimiter without an end delimiter,
     also one followed by another start delimiter before the next end delimiter.
     The first one is logged as a warning with the template file and the line,
     and [Gledki.MustCompile] panics with it. As in v0.7.8 it is not an error:
-    when the compiled text cannot be parsed, it is executed without parsing it
-    in advance and such a start delimiter is written as it is.
+    the compiled text from such a start delimiter on is written as it is.
   - If [CacheTemplates] is true, the compiled template (the compiled text
     and its parsed template) is kept in memory, in a private map attached to
     *Gledki (the current instance), for subsequent use during the same run of
@@ -1043,7 +1042,7 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 	}
 	compiledT = t.parse(text)
 	compiledT.tagErr = tCheck.err
-	if compiledT.tpl == nil && compiledT.tagErr == nil {
+	if compiledT.unclosed && compiledT.tagErr == nil {
 		compiledT.tagErr = fmt.Errorf(
 			"template file %s: start delimiter %q without end delimiter", path, t.Tags[0])
 	}
@@ -1084,7 +1083,7 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 	// TODO: Changes for how compiled files are kept in memory, depending on
 	// the changed file format, go here.
 	compiledT := t.parse(string(data))
-	if compiledT.tpl == nil {
+	if compiledT.unclosed {
 		// Compile it again from the template files, so that the template
 		// file with the start delimiter without an end delimiter is reported.
 		return nil, fmt.Errorf(

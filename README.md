@@ -227,12 +227,12 @@ The documentation uses these words for the different notions of a template:
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
     `view.htmc`) next to the template file, so it is inside the roots too. It
     contains the compiled text.
-  - parsed template: a [fasttemplate.Template] object, made from a compiled
-    text. In it every placeholder is already found, so executing it only
-    writes the output.
-  - compiled template: the compiled text together with its parsed template
-    and the ready calls (see Calls) and dotted names (see Dot notation) in
-    it, kept in memory. It only exists during runtime (for now).
+  - parsed template: the steps of a compiled text – its pieces and the tags
+    between them, with the ready call (see Calls) or dotted name (see Dot
+    notation) of each tag next to it. They are made once, so executing them
+    only writes the output.
+  - compiled template: the compiled text together with its parsed template,
+    kept in memory. It only exists during runtime (for now).
 
 ## Roots
 
@@ -834,9 +834,7 @@ stavki does. This is how Gledki started to evolve.
 [Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
-[fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
 [filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
-[os.Root]: https://pkg.go.dev/os#Root
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings

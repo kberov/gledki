@@ -1,9 +1,11 @@
 package gledki
 
 import (
+	"errors"
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/valyala/fasttemplate"
@@ -137,4 +139,109 @@ func writeSteps(w io.Writer, steps []step, f func(io.Writer, string) (int, error
 		}
 	}
 	return nn, nil
+}
+
+// stepsCase is a page, executed with a stash, and its output.
+type stepsCase struct {
+	name, page string
+	stash      Stash
+	want       string
+}
+
+// stepsUser is a struct in the stash of the cases with dotted names.
+type stepsUser struct{ Name string }
+
+var stepsCases = []stepsCase{
+	{name: "values", page: "a${x}b${y}c", stash: Stash{"x": "X", "y": []byte("Y")}, want: "aXbYc"},
+	{name: "call before an unclosed tag", page: "${If(true, `A`)}x${b", stash: Stash{}, want: "Ax${b"},
+	{name: "same field twice", page: "${u.Name}-${u.Name}", stash: Stash{"u": stepsUser{"N"}}, want: "N-N"},
+	{name: "same call twice", page: "${If(c, `x`)}-${If(c, `x`)}", stash: Stash{"c": true}, want: "x-x"},
+	{name: "empty page", page: "", stash: Stash{}, want: ""},
+}
+
+// TestSteps checks the output of a page, executed through its steps, and the
+// number of bytes Exec returns.
+func TestSteps(t *testing.T) {
+	for _, c := range stepsCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"page.htm": c.page})
+			var out strings.Builder
+			n, err := newIn(t, root, tagsPair).Exec(&out, "page", c.stash)
+			if err != nil || out.String() != c.want || n != int64(len(c.want)) {
+				t.Errorf("got %q, %d, %v; want %q", out.String(), n, err, c.want)
+			}
+		})
+	}
+}
+
+// writeOnly is a writer without a WriteString method, such as a gzip.Writer.
+type writeOnly struct{}
+
+func (writeOnly) Write(p []byte) (int, error) { return len(p), nil }
+
+// TestStepsWriteOnly checks that the pieces of text are written to a writer
+// without a WriteString method without copying them. The values are []byte,
+// because a string is copied by such a writer.
+func TestStepsWriteOnly(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"page.htm": "${a}x${b}y"})
+	tpls := newIn(t, root, tagsPair)
+	stash := Stash{"a": []byte("A"), "b": []byte("B")}
+	if _, err := tpls.Exec(writeOnly{}, "page", stash); err != nil {
+		t.Fatal(err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _, _ = tpls.Exec(writeOnly{}, "page", stash) }); allocs != 0 {
+		t.Errorf("got %v allocations, want 0", allocs)
+	}
+}
+
+// TestStepsConcurrent executes a page with a repeated field and a call in many
+// goroutines at once; with -race it checks that the shared steps are only
+// read.
+func TestStepsConcurrent(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"page.htm": "${u.Name} ${If(c, `x`)} ${u.Name}"})
+	tpls := newIn(t, root, tagsPair)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 50 {
+				var out strings.Builder
+				_, err := tpls.Exec(&out, "page", Stash{"u": stepsUser{"N"}, "c": true})
+				if err != nil || out.String() != "N x N" {
+					t.Errorf("got %q, %v", out.String(), err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// errStepsWrite is the error of failWriter.
+var errStepsWrite = errors.New("write failed")
+
+// failWriter writes at most `left` bytes and then fails.
+type failWriter struct{ left int }
+
+func (w *failWriter) Write(p []byte) (int, error) {
+	if len(p) > w.left {
+		n := w.left
+		w.left = 0
+		return n, errStepsWrite
+	}
+	w.left -= len(p)
+	return len(p), nil
+}
+
+// TestStepsWriteError checks that a failed write stops the execution and Exec
+// returns the bytes written and the error.
+func TestStepsWriteError(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"page.htm": "abc${x}def"})
+	n, err := newIn(t, root, tagsPair).Exec(&failWriter{left: 3}, "page", Stash{"x": []byte("X")})
+	if n != 3 || !errors.Is(err, errStepsWrite) {
+		t.Errorf("got %d, %v; want 3, %v", n, err, errStepsWrite)
+	}
 }

@@ -5,14 +5,13 @@ import (
 	"io"
 
 	"github.com/kberov/gledki/stavki"
-	"github.com/valyala/fasttemplate"
 )
 
 // Exec takes the compiled template of the template file `path` (making it
 // first, if needed – see [Gledki.Compile]) and executes its parsed template
-// with [fasttemplate.Template.ExecuteFunc] and the values from `stash`. The
-// compiled text is parsed only once, when the compiled template is made, so
-// executing it only writes the output to `w`. String values are not copied,
+// (its steps) with the values from `stash`. The compiled text is cut into
+// steps only once, when the compiled template is made, so executing it only
+// writes the output to `w`. String values are not copied,
 // when `w` has a WriteString method: they are written with [io.WriteString].
 //
 // For a tag, whose key is not in `stash`, Exec runs the ready call of a
@@ -59,49 +58,58 @@ func (t *Gledki) Exec(w io.Writer, path string, stash Stash) (int64, error) {
 // if the tag is a dotted name (see [field.write]); otherwise it writes
 // nothing.
 //
+// It writes the piece of each step (see [step]) and then the value of its
+// tag. The tag is looked for only in `stash`: its ready call or dotted name is
+// in the step.
+//
 // The [execution] is made only when the first call of the template runs,
 // because only calls need it, and it is always allocated in the heap. So a
-// template with values only allocates nothing here: the function f, which
-// fasttemplate calls for every tag, does not escape, so f and e, the variable
-// it keeps the execution in, stay on the stack.
+// template with values only allocates nothing here.
 func (t *Gledki) exec(w io.Writer, path string, stash Stash, top *topExecution) (int64, error) {
 	compiledT, err := t.compile(path)
 	if err != nil {
 		return 0, err
 	}
 	var e *execution
-	f := func(w io.Writer, tag string) (int, error) {
-		if v, ok := stash[tag]; ok {
+	var nn int64
+	last := len(compiledT.steps) - 1
+	for i := range compiledT.steps {
+		s := &compiledT.steps[i]
+		n, err := w.Write(s.text)
+		nn += int64(n)
+		if err != nil || i == last {
+			return nn, err
+		}
+		if v, ok := stash[s.tag]; ok {
 			// The values, which fasttemplate also writes, are written here,
 			// without calling [stavki.WriteValue], which is not inlined: so a
 			// page with them does not do more than fasttemplate does.
 			switch value := v.(type) {
 			case string:
-				return io.WriteString(w, value)
+				n, err = io.WriteString(w, value)
 			case []byte:
-				return w.Write(value)
+				n, err = w.Write(value)
 			case TagFunc:
-				return value(w, tag)
+				n, err = value(w, s.tag)
+			default:
+				n, err = stavki.WriteValue(w, s.tag, v)
 			}
-			return stavki.WriteValue(w, tag, v)
-		}
-		if c := compiledT.calls[tag]; c != nil {
+		} else if s.call != nil {
 			if e == nil {
 				e = newExecution(t, stash, top)
 			}
-			return runIn(path, c, e, w)
+			n, err = runIn(path, s.call, e, w)
+		} else if s.field != nil {
+			n, err = s.field.write(w, stash)
+		} else {
+			n = 0
 		}
-		if fld := compiledT.fields[tag]; fld != nil {
-			return fld.write(w, stash)
+		nn += int64(n)
+		if err != nil {
+			return nn, err
 		}
-		return 0, nil
 	}
-	if compiledT.tpl == nil {
-		// A start delimiter without an end delimiter: it is written as it is,
-		// as in v0.7.8.
-		return fasttemplate.ExecuteFunc(compiledT.text, t.Tags[0], t.Tags[1], w, f)
-	}
-	return compiledT.tpl.ExecuteFunc(w, f)
+	return nn, nil
 }
 
 // runIn runs the call `c` of the template `path` in the execution `e`. A
