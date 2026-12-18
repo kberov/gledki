@@ -78,3 +78,13 @@ func panicMessage(f func()) (msg string) {
 	f()
 	return ""
 }
+
+// fullPathOf returns the full path of the template file `path` in `t`.
+func fullPathOf(tb testing.TB, t *Gledki, path string) string {
+	tb.Helper()
+	fullPath, err := t.findFile(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return fullPath
+}

@@ -75,7 +75,8 @@ See the tests and sample templates for usage examples.
   - Nested calls as in Go; the parts of If, IfElse and Unless run only when
     they are chosen.
   - Several root folders, walked in their order ([Gledki.Roots]), for themes
-    and multi-domain sites.
+    and multi-domain sites. Nothing outside them is read or written (see
+    Roots).
   - Delimiters of your choice ([Gledki.Tags]).
   - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
     template cannot include itself forever.
@@ -144,10 +145,10 @@ The documentation uses these words for the different notions of a template:
     example `tpls/myhandler/view.htm`. `path` is the path, passed to a
     method, for example `myhandler/view`; `fullPath` is the full path of the
     template file, for example `tpls/myhandler/view.htm` (root `tpls`,
-    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order.
-    The first found template file is used, so a root before another one can
-    have its own files with the same names, which is convenient for themes,
-    multi-domain sites and so on.
+    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order,
+    only inside them (see Roots). The first found template file is used, so a
+    root before another one can have its own files with the same names, which
+    is convenient for themes, multi-domain sites and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text after applying the
     directives `wrapper` and `include`, with the comments `${# …}` removed and
@@ -155,13 +156,61 @@ The documentation uses these words for the different notions of a template:
     already replaced in it; only the placeholders for the values in the [Stash]
     are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
-    `view.htmc`) next to the template file. It contains the compiled text.
+    `view.htmc`) next to the template file, so it is inside the roots too. It
+    contains the compiled text.
   - parsed template: a [fasttemplate.Template] object, made from a compiled
     text. In it every placeholder is already found, so executing it only
     writes the output.
   - compiled template: the compiled text together with its parsed template
     and the ready calls (see Calls) and dotted names (see Dot notation) in
     it, kept in memory. It only exists during runtime (for now).
+
+# Roots
+
+Template files and compiled files are read and written only inside the
+[Gledki.Roots]. A path, which goes out of them, is an error, which names the
+path: `../`, which climbs above the root; an absolute path outside every root;
+a symbolic link, which points out of its root or which is an absolute path
+(even when it points inside). For `include` and `wrapper` the error names also
+the template file and the line.
+
+`../` never leaves the root, in which the file is looked for: `partials/../menu`
+is allowed, because it stays in the root, but `../common/menu` is an error. To
+use a template of another root, write its name without `../`, because every
+name is looked for in all the roots in their order.
+
+A file, which is missing in a root, is looked for in the next root. A path,
+which goes out, is an error at once: going on quietly would take a template
+with the same name from another root and would hide the mistake. So is every
+other error: a folder, which cannot be read, or a part of the path, which is a
+file and not a folder.
+
+An absolute path is compared with the roots by its letters. Give it as the
+root was given: a path, in which the symbolic links are resolved (for example
+by [filepath.EvalSymlinks]), is not inside a root, given through them.
+
+Give the roots from the most specific to the most common. For the site слово.бг
+with the theme winter:
+
+	[]string{
+		"root/sites/слово.бг/themes/winter", // its own look of the theme
+		"root/sites/слово.бг",               // its own templates
+		"root/themes/winter",                // the theme, shared by the sites
+		"root/common",                       // everything else
+	}
+
+For example.com without a theme:
+`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
+Gledki instance. With the reverse order the common template would always be
+taken. The folder of a site may contain its own theme, as above, but do not
+give as a root a folder, which contains the folders of other sites (`root`
+before `root/common`): it would let a site reach the templates of the other
+sites, because their paths are inside that root.
+
+Each root is kept open (as an [os.Root]) while its Gledki is used, and is
+closed by the garbage collector after that. Make a Gledki once, when the
+program starts, and use it for all the requests, instead of calling [New] for
+every request.
 
 # Calls
 
@@ -780,7 +829,8 @@ type Gledki struct {
 	// Root folders, where template files reside, for example
 	// ["./templates","example.com","themeX"]. They are walked in the order
 	// they are provided to find the template file, passed to [Gledki.Exec].
-	// The first found template is used.
+	// The first found template is used. Nothing outside them is read or
+	// written: see Roots in the package documentation.
 	Roots []string
 	// The pair of delimiters, for example "${" and "}".
 	Tags [2]string
@@ -794,14 +844,17 @@ type Gledki struct {
 	IncludeLimit int
 	// Any logger defining Debug, Error, Info, Warn... See [Logger].
 	Logger Logger
-	// fullPaths remembers, for each template path passed to toFullPath, the
-	// full path of the file which toFullPath found on disk. The next time the
+	// fullPaths remembers, for each template path passed to findFile, the
+	// full path of the file which findFile found on disk. The next time the
 	// same template is needed, its full path is taken from here, without
 	// checking the disk again. A [sync.Map] is used, because one Gledki
 	// instance is often used by many goroutines at the same time (for example
 	// one per HTTP request), and because every entry is written once and then
 	// only read – the case for which sync.Map is made.
 	fullPaths sync.Map
+	// openRoots are the opened roots: the path of a root folder => its
+	// *os.Root (see [Gledki.openRoot]).
+	openRoots sync.Map
 }
 
 const defaultLogHeader = `${prefix}:${level}:${short_file}:${line}`
@@ -826,6 +879,10 @@ New instantiates a new [Gledki] struct and returns a reference to it. Prepares
 [Stash] and loads all template files from disk under the given `roots` if
 `loadFiles` is true. Otherwise postpones the loading of the needed file until
 [Gledki.Compile] is invoked automatically in [Gledki.Execute].
+
+New opens each root folder and returns an error, if one is missing or cannot
+be opened. When `loadFiles` is true, a template file, which is a symbolic link
+out of its root, is an error too (see Roots in the package documentation).
 */
 func New(roots []string, ext string, tags [2]string, loadFiles bool) (*Gledki, error) {
 	t := &Gledki{
@@ -965,7 +1022,9 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 		builtinsRead.Store(true)
 	}
 	name := path
-	path = t.toFullPath(path)
+	if path, err = t.findFile(path); err != nil {
+		return nil, err
+	}
 	if CacheTemplates {
 		if compiledT, err = t.loadCompiled(path); err == nil {
 			t.byName.store(name, compiledT)
@@ -1003,8 +1062,9 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 // with a nil error. It takes it from memory, if it is there. Otherwise it
 // reads the compiled text from the compiled file (fullPath +
 // [CompiledSuffix]), parses it into a parsed template and keeps both in
-// memory for the next call. If the compiled file cannot be read or its
-// compiled text cannot be parsed, it returns nil and the error.
+// memory for the next call. If the compiled file cannot be read (also when it
+// is outside the [Gledki.Roots]) or its compiled text cannot be parsed, it
+// returns nil and the error.
 // TODO: Decide whether the compiled file has to contain also a private stash
 // of the template (for example as a gob), which is merged at execution time
 // with the Stash used to execute and render the template.
@@ -1013,9 +1073,13 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 		return compiledT, nil
 	}
 	// t.Logger.Debugf("loadCompiled('%s')", fullPath)
-	data, err := os.ReadFile(fullPath + CompiledSuffix)
+	r, rel, err := t.rootOf(fullPath)
 	if err != nil {
-		return nil, fmt.Errorf("compiled file: %v", err)
+		return nil, fmt.Errorf("compiled file: %w", err)
+	}
+	data, err := r.ReadFile(rel + CompiledSuffix)
+	if err != nil {
+		return nil, fmt.Errorf("compiled file: %w", err)
 	}
 	// TODO: Changes for how compiled files are kept in memory, depending on
 	// the changed file format, go here.
@@ -1038,7 +1102,8 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 
 // storeCompiled writes the compiled text `text` to the compiled file of the
 // template file `fullPath` (fullPath + [CompiledSuffix]). It panics if the
-// compiled file cannot be written.
+// compiled file cannot be written, also when it would be outside the
+// [Gledki.Roots].
 //
 // The file is replaced at once (atomically): `text` is first written to a new
 // temporary file in the same directory, and then the temporary file is renamed
@@ -1055,9 +1120,12 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 // template (for example as a gob).
 func (t *Gledki) storeCompiled(fullPath, text string) {
 	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
-	compiledPath := fullPath + CompiledSuffix
-	pattern := strings.TrimSuffix(filepath.Base(fullPath), t.Ext) + ".*" + t.Ext + CompiledSuffix
-	tmp, err := os.CreateTemp(filepath.Dir(fullPath), pattern)
+	r, rel, err := t.rootOf(fullPath)
+	if err != nil {
+		t.Logger.Panic(err)
+	}
+	pattern := strings.TrimSuffix(filepath.Base(rel), t.Ext) + ".*" + t.Ext + CompiledSuffix
+	tmp, tmpRel, err := createTemp(r, filepath.Dir(rel), pattern)
 	if err != nil {
 		t.Logger.Panic(err)
 	}
@@ -1066,10 +1134,10 @@ func (t *Gledki) storeCompiled(fullPath, text string) {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), compiledPath)
+		err = r.Rename(tmpRel, rel+CompiledSuffix)
 	}
 	if err != nil {
-		_ = os.Remove(tmp.Name())
+		_ = r.Remove(tmpRel)
 		t.Logger.Panic(err)
 	}
 }
@@ -1080,7 +1148,8 @@ func (t *Gledki) storeCompiled(fullPath, text string) {
 //
 // The path is resolved by prefixing the root folder and attaching the
 // extension, passed to [New], if the passed path is only a base name. Example:
-// `path := "view"` => `/home/user/app/templates/view.htm`.
+// `path := "view"` => `/home/user/app/templates/view.htm`. The file is looked
+// for only inside the [Gledki.Roots] (see Roots in the package documentation).
 //
 // Deprecated: Execute uses the shared [Gledki.Stash], so it cannot be used by
 // many goroutines at the same time. In v0.8.0 Execute takes the stash as an
@@ -1110,15 +1179,24 @@ func (t *Gledki) loadFiles() error {
 
 // LoadFile is used to load a template from disk or, if [CacheTemplates] is
 // true, from memory, if it was already loaded before. Returns the template
-// text or error if template cannot be loaded.
+// text or error if template cannot be loaded. The file is read only inside
+// the [Gledki.Roots]; a path out of them is an error (see Roots in the package
+// documentation).
 func (t *Gledki) LoadFile(path string) (string, error) {
-	path = t.toFullPath(path)
+	path, err := t.findFile(path)
+	if err != nil {
+		return "", err
+	}
 	if CacheTemplates {
 		if text, ok := t.files.load(path); ok && text != `` {
 			return text, nil
 		}
 	}
-	data, err := os.ReadFile(path)
+	r, rel, err := t.rootOf(path)
+	if err != nil {
+		return "", err
+	}
+	data, err := r.ReadFile(rel)
 	if err != nil {
 		return "", err
 	}
@@ -1141,42 +1219,6 @@ func (t *Gledki) MustLoadFile(path string) string {
 	return partial
 }
 
-// toFullPath returns the full path to the file of the template `path`. If
-// `path` is without extension, it appends [Gledki.Ext]. Then it looks in the
-// [Gledki.Roots] in their order and returns the first file, which exists and
-// can be read. If no such file is found, it returns `path` (with the
-// extension), and the caller gets an error when it tries to read the file.
-//
-// Looking for the file means opening it on disk, which is slow compared to the
-// rest of the work. So when [CacheTemplates] is true, the found full path is
-// remembered in [Gledki.fullPaths] and the next call with the same `path`
-// returns it without touching the disk. A path, for which no file was found,
-// is not remembered, so a file created later will still be found. When
-// CacheTemplates is false (during development), nothing is remembered, so a
-// file added to a root, which comes earlier in Roots, is used at once.
-func (t *Gledki) toFullPath(path string) string {
-	if fullPath, ok := t.fullPaths.Load(path); ok {
-		return fullPath.(string)
-	}
-	requested := path
-	if !strings.HasSuffix(path, t.Ext) {
-		path += t.Ext
-	}
-	for _, root := range t.Roots {
-		foundPath := path
-		if !strings.HasPrefix(path, root) {
-			foundPath = filepath.Join(root, path)
-		}
-		if isReadable(foundPath) {
-			if CacheTemplates {
-				t.fullPaths.Store(requested, foundPath)
-			}
-			return foundPath
-		}
-	}
-	return path
-}
-
 // MergeStash adds entries into [Gledki.Stash], used by [Gledki.Execute]. If
 // entries with the same key exist, they will be overridden with the new
 // values.
@@ -1190,25 +1232,25 @@ func (t *Gledki) MergeStash(data Stash) {
 // findRoots tries to find the given root paths and stores them as absolute. If
 // the provided roots are relative, the function expects the roots to be
 // relative to the executable file or to the current working directory. If
-// some of the roots does not exist, this function returns an error.
+// some of the roots does not exist or cannot be opened as an [os.Root], this
+// function returns an error.
 func (t *Gledki) findRoots(roots []string) error {
 	for _, root := range roots {
 		if !filepath.IsAbs(root) {
-			var absRoot string
-			if absRoot = findDirUp(root); absRoot != "" {
-				t.Roots = append(t.Roots, absRoot)
-				continue
+			absRoot := findDirUp(root)
+			if absRoot == "" {
+				return fmt.Errorf(
+					"gledki root directory '%s': %w! You have to create it",
+					root, os.ErrNotExist)
 			}
-			return fmt.Errorf(
-				"gledki root directory '%s': %w! You have to create it",
-				root, os.ErrNotExist)
+			root = absRoot
+		} else if !dirExists(root) {
+			return fmt.Errorf("gledki root directory '%s': %w", root, os.ErrNotExist)
 		}
-
-		if dirExists(root) {
-			t.Roots = append(t.Roots, root)
-			continue
+		if _, err := t.openRoot(root); err != nil {
+			return fmt.Errorf("gledki root directory '%s': %w", root, err)
 		}
-		return fmt.Errorf("gledki root directory '%s': %w", root, os.ErrNotExist)
+		t.Roots = append(t.Roots, root)
 	}
 	return nil
 }
@@ -1235,12 +1277,6 @@ func findDirUp(dir string) string {
 func dirExists(path string) bool {
 	finfo, err := os.Stat(path)
 	return err == nil && finfo.IsDir()
-}
-
-func isReadable(path string) bool {
-	fh, err := os.Open(path)
-	_ = fh.Close()
-	return err == nil
 }
 
 // Logger is implemented by gommon/log on which we depend.

@@ -308,7 +308,7 @@ func TestCallsFromCompiledFile(t *testing.T) {
 	if got := exec(); got != "x" {
 		t.Fatalf("from the compiled file: got %q", got)
 	}
-	compiledFile := newIn(t, root, tagsPair).toFullPath("page") + CompiledSuffix
+	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
 	if err := os.WriteFile(compiledFile, []byte("${If(u)}"), 0o600); err != nil {
 		t.Fatal(err)
 	}

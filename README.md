@@ -76,7 +76,8 @@ See the tests and sample templates for usage examples.
   - Nested calls as in Go; the parts of If, IfElse and Unless run only when
     they are chosen.
   - Several root folders, walked in their order ([Gledki.Roots]), for themes
-    and multi-domain sites.
+    and multi-domain sites. Nothing outside them is read or written (see
+    Roots).
   - Delimiters of your choice ([Gledki.Tags]).
   - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
     template cannot include itself forever.
@@ -108,19 +109,19 @@ because it has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
-| 20 values                              | 0.63µs, 0 allocs | 4.4µs, 42 allocs | 1.1µs, 20 allocs | 6.1µs, 42 allocs   |
-| 20 TagFuncs                            | 0.62µs, 0 allocs | 4.2µs, 42 allocs | 0.62µs, 0 allocs | 10.5µs, 42 allocs  |
-| 20 numbers                             | 1.5µs, 20 allocs | 5.1µs, 62 allocs | –                | 6.4µs, 42 allocs   |
-| 20 fields of a struct (`user.Email`)   | 2.2µs, 0 allocs  | 4.8µs, 64 allocs | –                | 10.8µs, 62 allocs  |
-| 20 deep values (`app.spec.env.region`) | 0.71µs, 0 allocs | 4.8µs, 45 allocs | 1.3µs, 20 allocs | 15.0µs, 154 allocs |
-| the same, with `SetDeep` every time    | 2.9µs, 13 allocs | 7.3µs, 58 allocs | 3.7µs, 33 allocs | 15.2µs, 154 allocs |
-| 20 choices (`IfElse`)                  | 2.3µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.5µs, 42 allocs   |
-| 20 choices by a field (`user.Enabled`) | 3.4µs, 1 alloc   | 4.7µs, 62 allocs | –                | 7.5µs, 42 allocs   |
-| 20 calls of a function                 | 3.6µs, 1 alloc   | 4.7µs, 24 allocs | –                | 20.9µs, 102 allocs |
-| 5 parts with `Exec`                    | 0.91µs, 1 alloc  | 1.4µs, 14 allocs | –                | 2.8µs, 22 allocs   |
-| 5 parts with `Exec` and `If`           | 1.6µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.7µs, 32 allocs   |
-| 5 parts from 5 items with `Each`       | 1.7µs, 4 allocs  | 1.4µs, 14 allocs | –                | 2.3µs, 15 allocs   |
-| 5 parts with `include`                 | 0.19µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.7µs, 22 allocs   |
+| 20 values                              | 0.59µs, 0 allocs | 4.1µs, 42 allocs | 1.1µs, 20 allocs | 5.7µs, 42 allocs   |
+| 20 TagFuncs                            | 0.57µs, 0 allocs | 3.9µs, 42 allocs | 0.58µs, 0 allocs | 9.7µs, 42 allocs   |
+| 20 numbers                             | 1.4µs, 20 allocs | 4.9µs, 62 allocs | –                | 6.1µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 2.0µs, 0 allocs  | 4.6µs, 64 allocs | –                | 10.3µs, 62 allocs  |
+| 20 deep values (`app.spec.env.region`) | 0.67µs, 0 allocs | 4.7µs, 45 allocs | 1.3µs, 20 allocs | 14.5µs, 154 allocs |
+| the same, with `SetDeep` every time    | 2.8µs, 13 allocs | 7.1µs, 58 allocs | 3.6µs, 33 allocs | 14.4µs, 154 allocs |
+| 20 choices (`IfElse`)                  | 2.2µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.2µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 3.1µs, 1 alloc   | 4.5µs, 62 allocs | –                | 7.0µs, 42 allocs   |
+| 20 calls of a function                 | 3.6µs, 1 alloc   | 4.4µs, 24 allocs | –                | 19.8µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.83µs, 1 alloc  | 1.3µs, 14 allocs | –                | 2.5µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.4µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.5µs, 32 allocs   |
+| 5 parts from 5 items with `Each`       | 1.5µs, 4 allocs  | 1.3µs, 14 allocs | –                | 2.0µs, 15 allocs   |
+| 5 parts with `include`                 | 0.18µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.6µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
@@ -213,10 +214,10 @@ The documentation uses these words for the different notions of a template:
     example `tpls/myhandler/view.htm`. `path` is the path, passed to a
     method, for example `myhandler/view`; `fullPath` is the full path of the
     template file, for example `tpls/myhandler/view.htm` (root `tpls`,
-    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order.
-    The first found template file is used, so a root before another one can
-    have its own files with the same names, which is convenient for themes,
-    multi-domain sites and so on.
+    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order,
+    only inside them (see Roots). The first found template file is used, so a
+    root before another one can have its own files with the same names, which
+    is convenient for themes, multi-domain sites and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text after applying the
     directives `wrapper` and `include`, with the comments `${# …}` removed and
@@ -224,13 +225,61 @@ The documentation uses these words for the different notions of a template:
     already replaced in it; only the placeholders for the values in the [Stash]
     are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
-    `view.htmc`) next to the template file. It contains the compiled text.
+    `view.htmc`) next to the template file, so it is inside the roots too. It
+    contains the compiled text.
   - parsed template: a [fasttemplate.Template] object, made from a compiled
     text. In it every placeholder is already found, so executing it only
     writes the output.
   - compiled template: the compiled text together with its parsed template
     and the ready calls (see Calls) and dotted names (see Dot notation) in
     it, kept in memory. It only exists during runtime (for now).
+
+## Roots
+
+Template files and compiled files are read and written only inside the
+[Gledki.Roots]. A path, which goes out of them, is an error, which names the
+path: `../`, which climbs above the root; an absolute path outside every root;
+a symbolic link, which points out of its root or which is an absolute path
+(even when it points inside). For `include` and `wrapper` the error names also
+the template file and the line.
+
+`../` never leaves the root, in which the file is looked for: `partials/../menu`
+is allowed, because it stays in the root, but `../common/menu` is an error. To
+use a template of another root, write its name without `../`, because every
+name is looked for in all the roots in their order.
+
+A file, which is missing in a root, is looked for in the next root. A path,
+which goes out, is an error at once: going on quietly would take a template
+with the same name from another root and would hide the mistake. So is every
+other error: a folder, which cannot be read, or a part of the path, which is a
+file and not a folder.
+
+An absolute path is compared with the roots by its letters. Give it as the
+root was given: a path, in which the symbolic links are resolved (for example
+by [filepath.EvalSymlinks]), is not inside a root, given through them.
+
+Give the roots from the most specific to the most common. For the site слово.бг
+with the theme winter:
+
+	[]string{
+		"root/sites/слово.бг/themes/winter", // its own look of the theme
+		"root/sites/слово.бг",               // its own templates
+		"root/themes/winter",                // the theme, shared by the sites
+		"root/common",                       // everything else
+	}
+
+For example.com without a theme:
+`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
+Gledki instance. With the reverse order the common template would always be
+taken. The folder of a site may contain its own theme, as above, but do not
+give as a root a folder, which contains the folders of other sites (`root`
+before `root/common`): it would let a site reach the templates of the other
+sites, because their paths are inside that root.
+
+Each root is kept open (as an [os.Root]) while its Gledki is used, and is
+closed by the garbage collector after that. Make a Gledki once, when the
+program starts, and use it for all the requests, instead of calling [New] for
+every request.
 
 ## Calls
 
@@ -786,6 +835,8 @@ stavki does. This is how Gledki started to evolve.
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
+[filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
+[os.Root]: https://pkg.go.dev/os#Root
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
