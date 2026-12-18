@@ -90,26 +90,44 @@ func TestCutCallErr(t *testing.T) {
 	}
 }
 
-// FuzzCut checks that cut cuts every text as fasttemplate does: the same
-// output with the same tags, and unclosed exactly when fasttemplate cannot
-// make a Template of the text.
+// fuzzDelimiters are the pairs of delimiters, with which FuzzCut cuts each
+// text: the usual ones, equal ones, longer ones and ones, which overlap each
+// other.
+var fuzzDelimiters = [][2]string{
+	{"${", "}"}, {"|", "|"}, {"{{", "}}"}, {"ab", "ba"},
+	{"aa", "a"}, {"a", "aa"}, {"<%", "%>"}, {"x", "y"},
+}
+
+// FuzzCut checks that cut cuts every text with every pair of fuzzDelimiters
+// as fasttemplate does: the same output with the same tags and the same number
+// of bytes, and unclosed exactly when fasttemplate cannot make a Template of
+// the text.
 func FuzzCut(f *testing.F) {
 	for _, c := range cutCases {
-		if c.start == "${" {
-			f.Add(c.text)
+		for i, d := range fuzzDelimiters {
+			if d == [2]string{c.start, c.end} {
+				f.Add(c.text, uint8(i))
+			}
 		}
 	}
-	f.Fuzz(func(t *testing.T, text string) {
+	for _, text := range []string{"$${a}", "${{a}}", "abba", "aaaa"} {
+		for i := range fuzzDelimiters {
+			f.Add(text, uint8(i))
+		}
+	}
+	f.Fuzz(func(t *testing.T, text string, pair uint8) {
+		d := fuzzDelimiters[int(pair)%len(fuzzDelimiters)]
 		var want, got strings.Builder
 		var wantTags, gotTags []string
-		_, _ = fasttemplate.ExecuteFunc(text, "${", "}", &want, markTag(&wantTags))
-		steps, unclosed, _ := cut(text, "${", "}")
-		_, _ = writeSteps(&got, steps, markTag(&gotTags))
-		if got.String() != want.String() || !slices.Equal(gotTags, wantTags) {
-			t.Errorf("%q: got %q with %q, want %q with %q", text, got.String(), gotTags, want.String(), wantTags)
+		wantN, _ := fasttemplate.ExecuteFunc(text, d[0], d[1], &want, markTag(&wantTags))
+		steps, unclosed, _ := cut(text, d[0], d[1])
+		gotN, _ := writeSteps(&got, steps, markTag(&gotTags))
+		if got.String() != want.String() || !slices.Equal(gotTags, wantTags) || gotN != wantN {
+			t.Errorf("%q with %q: got %q with %q (%d bytes), want %q with %q (%d bytes)",
+				text, d, got.String(), gotTags, gotN, want.String(), wantTags, wantN)
 		}
-		if _, err := fasttemplate.NewTemplate(text, "${", "}"); unclosed != (err != nil) {
-			t.Errorf("%q: unclosed is %v, fasttemplate: %v", text, unclosed, err)
+		if _, err := fasttemplate.NewTemplate(text, d[0], d[1]); unclosed != (err != nil) {
+			t.Errorf("%q with %q: unclosed is %v, fasttemplate: %v", text, d, unclosed, err)
 		}
 	})
 }
@@ -235,13 +253,36 @@ func (w *failWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestStepsWriteError checks that a failed write stops the execution and Exec
-// returns the bytes written and the error.
+// writeErrCase is a stash of the page `abc${x}def`, a writer, which fails
+// after `left` bytes, and the number of bytes Exec has to return.
+type writeErrCase struct {
+	name  string
+	stash Stash
+	left  int
+	want  int64
+}
+
+var writeErrCases = []writeErrCase{
+	{name: "while writing a piece", stash: Stash{"x": []byte("X")}, left: 3, want: 3},
+	{name: "while writing a value", left: 100, want: 5, stash: Stash{"x": TagFunc(func(w io.Writer, _ string) (int, error) {
+		n, _ := io.WriteString(w, "XY")
+		return n, errStepsWrite
+	})}},
+}
+
+// TestStepsWriteError checks that a failed write, of a piece or of the value
+// of a tag, stops the execution and Exec returns the bytes written and the
+// error.
 func TestStepsWriteError(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{"page.htm": "abc${x}def"})
-	n, err := newIn(t, root, tagsPair).Exec(&failWriter{left: 3}, "page", Stash{"x": []byte("X")})
-	if n != 3 || !errors.Is(err, errStepsWrite) {
-		t.Errorf("got %d, %v; want 3, %v", n, err, errStepsWrite)
+	tpls := newIn(t, root, tagsPair)
+	for _, c := range writeErrCases {
+		t.Run(c.name, func(t *testing.T) {
+			n, err := tpls.Exec(&failWriter{left: c.left}, "page", c.stash)
+			if n != c.want || !errors.Is(err, errStepsWrite) {
+				t.Errorf("got %d, %v; want %d, %v", n, err, c.want, errStepsWrite)
+			}
+		})
 	}
 }

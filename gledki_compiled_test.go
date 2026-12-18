@@ -72,7 +72,7 @@ func TestCompileUnclosedTag(t *testing.T) {
 		t.Fatalf("Exec: got %q, %v", out.String(), err)
 	}
 	if compiledT, ok := tpls.compiled.load(fullPathOf(t, tpls, "page")); !ok || !compiledT.unclosed {
-		t.Fatal("the compiled template without a parsed template must be kept in memory")
+		t.Fatal("the compiled template with an unclosed tag must be kept in memory")
 	}
 	if msg := panicMessage(func() { tpls.MustCompile("page") }); !strings.Contains(msg, "page.htm, line 2") {
 		t.Errorf("MustCompile must panic with the file and the line, got %q", msg)
