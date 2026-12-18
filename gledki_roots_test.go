@@ -384,3 +384,23 @@ func TestRootInsideRoot(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, "X")
 	}
 }
+
+// TestRelativeRootAddedAfterNew checks that a root, added to Roots after New
+// as a path relative to the working folder, is used like the roots given to
+// New, both for a name and for an absolute path.
+func TestRelativeRootAddedAfterNew(t *testing.T) {
+	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/y.htm": "B"}, nil)
+	t.Chdir(dir)
+	tpls, err := New([]string{"a"}, filesExt, tagsPair, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpls.Logger = logger
+	tpls.Roots = append(tpls.Roots, "b")
+	for _, page := range []string{"y", filepath.Join(dir, "b/y")} {
+		var out strings.Builder
+		if _, err := tpls.Exec(&out, page, Stash{}); err != nil || out.String() != "B" {
+			t.Errorf("%s: got %q, %v", page, out.String(), err)
+		}
+	}
+}

@@ -169,10 +169,10 @@ The documentation uses these words for the different notions of a template:
 
 Template files and compiled files are read and written only inside the
 [Gledki.Roots]. A path, which goes out of them, is an error, which names the
-path: `../`, which climbs above the root; a full path outside every root; a
-symbolic link, which points out of its root or which is a full path (even when
-it points inside). For `include` and `wrapper` the error names also the
-template file and the line.
+path: `../`, which climbs above the root; an absolute path outside every root;
+a symbolic link, which points out of its root or which is an absolute path
+(even when it points inside). For `include` and `wrapper` the error names also
+the template file and the line.
 
 `../` never leaves the root, in which the file is looked for: `partials/../menu`
 is allowed, because it stays in the root, but `../common/menu` is an error. To
@@ -185,9 +185,9 @@ with the same name from another root and would hide the mistake. So is every
 other error: a folder, which cannot be read, or a part of the path, which is a
 file and not a folder.
 
-A full path is compared with the roots by its letters. Give it as the root was
-given: a path, in which the symbolic links are resolved (for example by
-[filepath.EvalSymlinks]), is not inside a root, given through them.
+An absolute path is compared with the roots by its letters. Give it as the
+root was given: a path, in which the symbolic links are resolved (for example
+by [filepath.EvalSymlinks]), is not inside a root, given through them.
 
 Give the roots from the most specific to the most common. For the site слово.бг
 with the theme winter:
