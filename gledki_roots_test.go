@@ -210,10 +210,12 @@ func TestRootAddedAfterNew(t *testing.T) {
 
 // TestRootsConcurrent executes templates from two roots in many goroutines
 // at once; with -race it checks that the roots are opened without a data
-// race.
+// race. The second root is added after New, so that it is opened by the
+// goroutines and not already by New.
 func TestRootsConcurrent(t *testing.T) {
 	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/y.htm": "B"}, nil)
-	tpls := newWithRoots(t, dir, "a", "b")
+	tpls := newWithRoots(t, dir, "a")
+	tpls.Roots = append(tpls.Roots, filepath.Join(dir, "b"))
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
@@ -245,7 +247,7 @@ func TestUnreadableIsError(t *testing.T) {
 	tpls := newWithRoots(t, dir, "a", "b")
 	var out strings.Builder
 	_, err := tpls.Exec(&out, "x", Stash{})
-	if err == nil || !strings.Contains(err.Error(), "x.htm") {
+	if err == nil || !strings.Contains(err.Error(), "x.htm") || out.String() == "B" {
 		t.Fatalf("want an error with x.htm, got %v and %q", err, out.String())
 	}
 }
@@ -370,4 +372,15 @@ func TestSitesAndThemes(t *testing.T) {
 			t.Errorf("got %q, want %q", got, "themes/winter")
 		}
 	})
+}
+
+// TestRootInsideRoot checks that a file of a root inside another root is read
+// through the root, in which it was found, also when that root is a symbolic
+// link: through the outer root the link would go out of it.
+func TestRootInsideRoot(t *testing.T) {
+	dir := makeTree(t, map[string]string{"common/x.htm": "X"}, map[string]string{"tpl/shared": "../common"})
+	tpls := newWithRoots(t, dir, "tpl", "tpl/shared")
+	if got := execute(t, tpls, "x", Stash{}); got != "X" {
+		t.Fatalf("got %q, want %q", got, "X")
+	}
 }

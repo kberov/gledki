@@ -56,7 +56,8 @@ func relIn(dir, path string) (string, bool) {
 // one of them. A file, which is missing in a root, is looked for in the next
 // one. A path, which goes out of the roots, is an error at once, without
 // looking further: a template with the same name in another root would hide
-// the mistake.
+// the mistake. A full path is looked for only in the deepest root, which
+// contains it (see [Gledki.deepestRoot]).
 //
 // The path is first checked by its letters, and only then opened in the
 // [os.Root] of the root. With the os.Root alone partials/a/../../../x would be
@@ -78,20 +79,19 @@ func (t *Gledki) findFile(path string) (string, error) {
 	if !strings.HasSuffix(path, t.Ext) {
 		path += t.Ext
 	}
-	abs := filepath.IsAbs(path)
-	if !abs && !filepath.IsLocal(path) {
+	roots := t.Roots
+	rel := filepath.Clean(path)
+	if filepath.IsAbs(path) {
+		// A full path is in one root only: the deepest one, which contains it.
+		dir, r, ok := t.deepestRoot(path)
+		if !ok {
+			return "", fmt.Errorf("template %s: %w", path, errOutsideRoots)
+		}
+		roots, rel = []string{dir}, r
+	} else if !filepath.IsLocal(path) {
 		return "", fmt.Errorf("template %s: %w", path, errOutsideRoots)
 	}
-	inSomeRoot := false
-	for _, dir := range t.Roots {
-		rel := filepath.Clean(path)
-		if abs {
-			var ok bool
-			if rel, ok = relIn(dir, path); !ok {
-				continue
-			}
-			inSomeRoot = true
-		}
+	for _, dir := range roots {
 		found, err := t.statIn(dir, rel)
 		if err != nil {
 			return "", fmt.Errorf("template %s: %w", path, err)
@@ -103,9 +103,6 @@ func (t *Gledki) findFile(path string) (string, error) {
 			}
 			return fullPath, nil
 		}
-	}
-	if abs && !inSomeRoot {
-		return "", fmt.Errorf("template %s: %w", path, errOutsideRoots)
 	}
 	return "", fmt.Errorf("template %s: %w", path, fs.ErrNotExist)
 }
@@ -128,17 +125,33 @@ func (t *Gledki) statIn(dir, rel string) (bool, error) {
 	return true, f.Close()
 }
 
-// rootOf returns the [os.Root] of the first root folder, in which the full
-// path `fullPath` is, and the path relative to it. A path in no root is an
-// error wrapping [errOutsideRoots].
+// rootOf returns the [os.Root] of the root folder of the full path
+// `fullPath` (see [Gledki.deepestRoot]) and the path relative to it. A path in
+// no root is an error wrapping [errOutsideRoots].
 func (t *Gledki) rootOf(fullPath string) (*os.Root, string, error) {
-	for _, dir := range t.Roots {
-		if rel, ok := relIn(dir, fullPath); ok {
-			r, err := t.openRoot(dir)
-			return r, rel, err
+	dir, rel, ok := t.deepestRoot(fullPath)
+	if !ok {
+		return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
+	}
+	r, err := t.openRoot(dir)
+	return r, rel, err
+}
+
+// deepestRoot returns the deepest root folder, in which the full path
+// `fullPath` is, and the path relative to it. ok is false for a path in no
+// root.
+//
+// Why the deepest and not the first: a root may be inside another one (the
+// theme of a site in the folder of the site), and a file in the inner root
+// belongs to it. The inner root may be a symbolic link, which goes out of the
+// outer root, so only through the inner root the file can be read.
+func (t *Gledki) deepestRoot(fullPath string) (dir, rel string, ok bool) {
+	for _, root := range t.Roots {
+		if r, in := relIn(root, fullPath); in && len(root) > len(dir) {
+			dir, rel, ok = root, r, true
 		}
 	}
-	return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
+	return dir, rel, ok
 }
 
 // createTemp makes a new file in the folder `dir` of the root `r`, opens it

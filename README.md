@@ -250,10 +250,16 @@ name is looked for in all the roots in their order.
 
 A file, which is missing in a root, is looked for in the next root. A path,
 which goes out, is an error at once: going on quietly would take a template
-with the same name from another root and would hide the mistake.
+with the same name from another root and would hide the mistake. So is every
+other error: a folder, which cannot be read, or a part of the path, which is a
+file and not a folder.
 
-Give the roots from the most specific to the most common, next to each other
-and not one inside another. For the site слово.бг with the theme winter:
+A full path is compared with the roots by its letters. Give it as the root was
+given: a path, in which the symbolic links are resolved (for example by
+[filepath.EvalSymlinks]), is not inside a root, given through them.
+
+Give the roots from the most specific to the most common. For the site слово.бг
+with the theme winter:
 
 	[]string{
 		"root/sites/слово.бг/themes/winter", // its own look of the theme
@@ -265,9 +271,15 @@ and not one inside another. For the site слово.бг with the theme winter:
 For example.com without a theme:
 `[]string{"root/sites/example.com", "root/common"}`. Each site has its own
 Gledki instance. With the reverse order the common template would always be
-taken. A root, which contains the other ones (`root` before `root/common`),
-would let a site reach the templates of the other sites, because their paths
-are inside that root.
+taken. The folder of a site may contain its own theme, as above, but do not
+give as a root a folder, which contains the folders of other sites (`root`
+before `root/common`): it would let a site reach the templates of the other
+sites, because their paths are inside that root.
+
+Each root is kept open (as an [os.Root]) while its Gledki is used, and is
+closed by the garbage collector after that. Make a Gledki once, when the
+program starts, and use it for all the requests, instead of calling [New] for
+every request.
 
 ## Calls
 
@@ -823,6 +835,8 @@ stavki does. This is how Gledki started to evolve.
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [fasttemplate.Template]: https://pkg.go.dev/github.com/valyala/fasttemplate#Template
+[filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
+[os.Root]: https://pkg.go.dev/os#Root
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
