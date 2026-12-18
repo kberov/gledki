@@ -34,10 +34,11 @@ See the tests and sample templates for usage examples.
 
 # Features
 
-  - Speed. Built on fasttemplate, Gledki is even faster than it for values in
-    the stash (without allocations) and as fast for [TagFunc]. It is nine to
-    sixteen times faster than [text/template] with values and TagFuncs, and
-    two to five times faster with numbers, fields, conditions and calls. See
+  - Speed. Gledki has the syntax of fasttemplate and compiles the templates
+    with it, but executes them through its own steps, cut once with code from
+    fasttemplate, and is even faster than it. It is ten to nineteen times
+    faster than [text/template] with values and TagFuncs, and two to eight
+    times faster with numbers, fields, conditions and calls. See
     BenchmarkCompare in gledki_compare_test.go and the section Speed in
     README.md.
   - Compile-time template directives `wrapper path/to/file`
@@ -206,11 +207,6 @@ taken. The folder of a site may contain its own theme, as above, but do not
 give as a root a folder, which contains the folders of other sites (`root`
 before `root/common`): it would let a site reach the templates of the other
 sites, because their paths are inside that root.
-
-Each root is kept open (as an [os.Root]) while its Gledki is used, and is
-closed by the garbage collector after that. Make a Gledki once, when the
-program starts, and use it for all the requests, instead of calling [New] for
-every request.
 
 # Calls
 
