@@ -1,6 +1,7 @@
 package gledki
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,32 @@ func BenchmarkFirstExec(b *testing.B) {
 	root := b.TempDir()
 	writeFiles(b, root, map[string]string{"page.htm": "<p>${include part}</p>", "part.htm": "${title}"})
 	stash := Stash{"title": "T"}
+	if _, err := newIn(b, root, tagsPair).Exec(io.Discard, "page", stash); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tpls, err := New([]string{root}, filesExt, tagsPair, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err = tpls.Exec(io.Discard, "page", stash); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkFirstExecCalls is BenchmarkFirstExec for a page with 40 different
+// calls: their tag contents are parsed again in every new process.
+func BenchmarkFirstExecCalls(b *testing.B) {
+	root := b.TempDir()
+	var page strings.Builder
+	stash := Stash{"title": "T"}
+	for i := range 20 {
+		fmt.Fprintf(&page, "${IfElse(c%d, `да`, `не`)} ${If(c%d, Exec(`part`))}\n", i, i)
+		stash[fmt.Sprint("c", i)] = true
+	}
+	writeFiles(b, root, map[string]string{"page.htm": page.String(), "part.htm": "${title}"})
 	if _, err := newIn(b, root, tagsPair).Exec(io.Discard, "page", stash); err != nil {
 		b.Fatal(err)
 	}

@@ -4,7 +4,7 @@ Package gledki provides a templates and data manager, and a preprocessor for
 [fasttemplate].
 
 Because fasttemplate is minimalistic, the need for this wrapper arose. Two
-template directives were implemented – `wrapper` and `include`. They make
+template directives were implemented – `wrapper` and `include`. They made
 [gledki](https://pkg.go.dev/github.com/kberov/gledki) powerful enough for use in big and complex web applications.
 Directives are applied and comments `${# …}` are removed in one pass when a
 template is compiled; a line with only comments is removed entirely.

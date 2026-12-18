@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"io"
 	"reflect"
@@ -346,7 +345,7 @@ var errUnknownFunc = errors.New("unknown function")
 //     expression, which is not a call, but contains one (see [builtinInside]);
 //   - the ready call otherwise.
 func parseCall(content string) (*call, error) {
-	expr, err := parser.ParseExpr(content)
+	expr, err := parseExpr(content)
 	if err != nil {
 		if startsWithBuiltin(content) {
 			return nil, fmt.Errorf("cannot parse %q: %v", content, err)
