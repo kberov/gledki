@@ -1008,8 +1008,9 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 // with a nil error. It takes it from memory, if it is there. Otherwise it
 // reads the compiled text from the compiled file (fullPath +
 // [CompiledSuffix]), parses it into a parsed template and keeps both in
-// memory for the next call. If the compiled file cannot be read or its
-// compiled text cannot be parsed, it returns nil and the error.
+// memory for the next call. If the compiled file cannot be read (also when it
+// is outside the [Gledki.Roots]) or its compiled text cannot be parsed, it
+// returns nil and the error.
 // TODO: Decide whether the compiled file has to contain also a private stash
 // of the template (for example as a gob), which is merged at execution time
 // with the Stash used to execute and render the template.
@@ -1018,7 +1019,11 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 		return compiledT, nil
 	}
 	// t.Logger.Debugf("loadCompiled('%s')", fullPath)
-	data, err := os.ReadFile(fullPath + CompiledSuffix)
+	r, rel, err := t.rootOf(fullPath)
+	if err != nil {
+		return nil, fmt.Errorf("compiled file: %w", err)
+	}
+	data, err := r.ReadFile(rel + CompiledSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("compiled file: %v", err)
 	}
@@ -1043,7 +1048,8 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 
 // storeCompiled writes the compiled text `text` to the compiled file of the
 // template file `fullPath` (fullPath + [CompiledSuffix]). It panics if the
-// compiled file cannot be written.
+// compiled file cannot be written, also when it would be outside the
+// [Gledki.Roots].
 //
 // The file is replaced at once (atomically): `text` is first written to a new
 // temporary file in the same directory, and then the temporary file is renamed
@@ -1060,9 +1066,12 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 // template (for example as a gob).
 func (t *Gledki) storeCompiled(fullPath, text string) {
 	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
-	compiledPath := fullPath + CompiledSuffix
-	pattern := strings.TrimSuffix(filepath.Base(fullPath), t.Ext) + ".*" + t.Ext + CompiledSuffix
-	tmp, err := os.CreateTemp(filepath.Dir(fullPath), pattern)
+	r, rel, err := t.rootOf(fullPath)
+	if err != nil {
+		t.Logger.Panic(err)
+	}
+	pattern := strings.TrimSuffix(filepath.Base(rel), t.Ext) + ".*" + t.Ext + CompiledSuffix
+	tmp, tmpRel, err := createTemp(r, filepath.Dir(rel), pattern)
 	if err != nil {
 		t.Logger.Panic(err)
 	}
@@ -1071,10 +1080,10 @@ func (t *Gledki) storeCompiled(fullPath, text string) {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), compiledPath)
+		err = r.Rename(tmpRel, rel+CompiledSuffix)
 	}
 	if err != nil {
-		_ = os.Remove(tmp.Name())
+		_ = r.Remove(tmpRel)
 		t.Logger.Panic(err)
 	}
 }

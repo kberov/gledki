@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -137,4 +139,28 @@ func (t *Gledki) rootOf(fullPath string) (*os.Root, string, error) {
 		}
 	}
 	return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
+}
+
+// createTemp makes a new file in the folder `dir` of the root `r`, opens it
+// for reading and writing and returns it with its name relative to `r`. The
+// last "*" in `pattern` is replaced by a random number; a name, which is
+// taken, is tried again with another number. The file can be read and written
+// only by its owner (0o600).
+//
+// Why not os.CreateTemp: it takes a path of a folder and so would follow a
+// symbolic link out of the root. os.Root has no CreateTemp.
+func createTemp(r *os.Root, dir, pattern string) (*os.File, string, error) {
+	prefix, suffix := pattern, ""
+	if i := strings.LastIndex(pattern, "*"); i >= 0 {
+		prefix, suffix = pattern[:i], pattern[i+1:]
+	}
+	for range 10000 {
+		name := filepath.Join(dir, prefix+strconv.FormatUint(uint64(rand.Uint32()), 10)+suffix)
+		f, err := r.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return f, name, err
+	}
+	return nil, "", fmt.Errorf("createtemp %s: %w", filepath.Join(dir, pattern), fs.ErrExist)
 }

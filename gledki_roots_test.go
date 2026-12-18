@@ -249,3 +249,59 @@ func TestUnreadableIsError(t *testing.T) {
 		t.Fatalf("want an error with x.htm, got %v and %q", err, out.String())
 	}
 }
+
+// TestCompiledOnlyInRoots checks that a compiled file is neither written nor
+// read through a folder in the root, which is a symbolic link to a folder
+// outside.
+func TestCompiledOnlyInRoots(t *testing.T) {
+	dir := makeTree(t, map[string]string{"out/x.htm": "X"}, map[string]string{"tpl/sub": "../out"})
+	tpls := newWithRoots(t, dir, "tpl")
+	fullPath := filepath.Join(dir, "tpl/sub/x.htm")
+	outside := filepath.Join(dir, "out/x.htm"+CompiledSuffix)
+
+	if msg := panicMessage(func() { tpls.storeCompiled(fullPath, "t") }); msg == "" {
+		t.Error("storeCompiled did not panic")
+	}
+	if matches, _ := filepath.Glob(filepath.Join(dir, "out", "*"+CompiledSuffix)); len(matches) > 0 {
+		t.Errorf("storeCompiled wrote outside the root: %v", matches)
+	}
+
+	if err := os.WriteFile(outside, []byte("stolen"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := tpls.loadCompiled(fullPath); err == nil {
+		t.Errorf("loadCompiled read outside the root: %v", c)
+	}
+}
+
+// TestCreateTemp checks that createTemp makes a new file with a new name
+// from the pattern each time, readable only by its owner.
+func TestCreateTemp(t *testing.T) {
+	r, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	names := map[string]bool{}
+	for range 2 {
+		f, name, err := createTemp(r, ".", "x.*.htmc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := f.Stat()
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(name, ".htmc") {
+			t.Errorf("name %q does not end with .htmc", name)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Errorf("%s: permissions %o, want 600", name, perm)
+		}
+		names[name] = true
+	}
+	if len(names) != 2 {
+		t.Errorf("two calls gave the same name: %v", names)
+	}
+}
