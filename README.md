@@ -76,7 +76,8 @@ See the tests and sample templates for usage examples.
   - Nested calls as in Go; the parts of If, IfElse and Unless run only when
     they are chosen.
   - Several root folders, walked in their order ([Gledki.Roots]), for themes
-    and multi-domain sites.
+    and multi-domain sites. Nothing outside them is read or written (see
+    Roots).
   - Delimiters of your choice ([Gledki.Tags]).
   - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
     template cannot include itself forever.
@@ -213,10 +214,10 @@ The documentation uses these words for the different notions of a template:
     example `tpls/myhandler/view.htm`. `path` is the path, passed to a
     method, for example `myhandler/view`; `fullPath` is the full path of the
     template file, for example `tpls/myhandler/view.htm` (root `tpls`,
-    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order.
-    The first found template file is used, so a root before another one can
-    have its own files with the same names, which is convenient for themes,
-    multi-domain sites and so on.
+    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order,
+    only inside them (see Roots). The first found template file is used, so a
+    root before another one can have its own files with the same names, which
+    is convenient for themes, multi-domain sites and so on.
   - template text: the content of a template file, as it is read from disk.
   - compiled text: the text, produced from a template text after applying the
     directives `wrapper` and `include`, with the comments `${# …}` removed and
@@ -224,13 +225,49 @@ The documentation uses these words for the different notions of a template:
     already replaced in it; only the placeholders for the values in the [Stash]
     are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
-    `view.htmc`) next to the template file. It contains the compiled text.
+    `view.htmc`) next to the template file, so it is inside the roots too. It
+    contains the compiled text.
   - parsed template: a [fasttemplate.Template] object, made from a compiled
     text. In it every placeholder is already found, so executing it only
     writes the output.
   - compiled template: the compiled text together with its parsed template
     and the ready calls (see Calls) and dotted names (see Dot notation) in
     it, kept in memory. It only exists during runtime (for now).
+
+## Roots
+
+Template files and compiled files are read and written only inside the
+[Gledki.Roots]. A path, which goes out of them, is an error, which names the
+path: `../`, which climbs above the root; a full path outside every root; a
+symbolic link, which points out of its root or which is a full path (even when
+it points inside). For `include` and `wrapper` the error names also the
+template file and the line.
+
+`../` never leaves the root, in which the file is looked for: `partials/../menu`
+is allowed, because it stays in the root, but `../common/menu` is an error. To
+use a template of another root, write its name without `../`, because every
+name is looked for in all the roots in their order.
+
+A file, which is missing in a root, is looked for in the next root. A path,
+which goes out, is an error at once: going on quietly would take a template
+with the same name from another root and would hide the mistake.
+
+Give the roots from the most specific to the most common, next to each other
+and not one inside another. For the site слово.бг with the theme winter:
+
+	[]string{
+		"root/sites/слово.бг/themes/winter", // its own look of the theme
+		"root/sites/слово.бг",               // its own templates
+		"root/themes/winter",                // the theme, shared by the sites
+		"root/common",                       // everything else
+	}
+
+For example.com without a theme:
+`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
+Gledki instance. With the reverse order the common template would always be
+taken. A root, which contains the other ones (`root` before `root/common`),
+would let a site reach the templates of the other sites, because their paths
+are inside that root.
 
 ## Calls
 

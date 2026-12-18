@@ -42,7 +42,9 @@ import (
 //   - an argument of a function of the user (see [Func]) has the wrong type;
 //   - Set is called with a nil `stash`.
 //
-// The path is resolved like in [Gledki.Execute]. In v0.8.0 Exec becomes
+// The path is resolved like in [Gledki.Execute], only inside the
+// [Gledki.Roots]: a path out of them is an error (see Roots in the package
+// documentation). In v0.8.0 Exec becomes
 // Execute: Execute will take the stash as an argument and Exec will be
 // removed.
 func (t *Gledki) Exec(w io.Writer, path string, stash Stash) (int64, error) {

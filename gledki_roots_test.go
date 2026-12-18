@@ -305,3 +305,69 @@ func TestCreateTemp(t *testing.T) {
 		t.Errorf("two calls gave the same name: %v", names)
 	}
 }
+
+// siteFiles is the tree of TestSitesAndThemes: sites with their own
+// templates, a shared theme and the common templates. Each file contains its
+// folder, so that a case sees where a template came from.
+var siteFiles = map[string]string{
+	"sites/слово.бг/index.htm":               "sites/слово.бг",
+	"sites/слово.бг/themes/winter/index.htm": "sites/слово.бг/themes/winter",
+	"sites/example.com/menu.htm":             "sites/example.com",
+	"themes/winter/index.htm":                "themes/winter",
+	"common/index.htm":                       "common",
+	"common/menu.htm":                        "common",
+}
+
+// siteCase is a site with its roots, from the most specific to the most
+// common, and the folders, from which its index and menu have to come.
+type siteCase struct {
+	site        string
+	roots       []string
+	index, menu string
+}
+
+var siteCases = []siteCase{
+	{
+		site:  "слово.бг",
+		roots: []string{"sites/слово.бг/themes/winter", "sites/слово.бг", "themes/winter", "common"},
+		index: "sites/слово.бг/themes/winter", menu: "common",
+	},
+	{
+		site:  "example.com",
+		roots: []string{"sites/example.com", "themes/winter", "common"},
+		index: "themes/winter", menu: "sites/example.com",
+	},
+	{
+		site:  "example.com without a theme",
+		roots: []string{"sites/example.com", "common"},
+		index: "common", menu: "sites/example.com",
+	},
+}
+
+// TestSitesAndThemes checks that each name is looked for in all the roots in
+// their order, so that a site takes its own template, else the one of its
+// theme, else the common one.
+func TestSitesAndThemes(t *testing.T) {
+	dir := makeTree(t, siteFiles, nil)
+	for _, c := range siteCases {
+		t.Run(c.site, func(t *testing.T) {
+			tpls := newWithRoots(t, dir, c.roots...)
+			for page, want := range map[string]string{"index": c.index, "menu": c.menu} {
+				if got := execute(t, tpls, page, Stash{}); got != want {
+					t.Errorf("%s: got %q, want %q", page, got, want)
+				}
+			}
+		})
+	}
+	t.Run("include from an earlier root", func(t *testing.T) {
+		dir := makeTree(t, map[string]string{
+			"templates/page.htm":     "${include menu}",
+			"templates/menu.htm":     "templates",
+			"themes/winter/menu.htm": "themes/winter",
+		}, nil)
+		tpls := newWithRoots(t, dir, "themes/winter", "templates")
+		if got := execute(t, tpls, "page", Stash{}); got != "themes/winter" {
+			t.Errorf("got %q, want %q", got, "themes/winter")
+		}
+	})
+}
