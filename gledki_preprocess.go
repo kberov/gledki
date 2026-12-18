@@ -150,9 +150,13 @@ func (p *preprocessor) setWrapper(w io.Writer, path string) (int, error) {
 func (p *preprocessor) include(w io.Writer, path string) (int, error) {
 	p.checkLimit("include", path)
 	t := p.t
-	text, err := t.LoadFile(path)
+	fullPath, err := t.findFile(path)
+	var text string
 	if err == nil {
-		text, err = t.preprocess(t.toFullPath(path), text, p.depth+1, p.tCheck)
+		text, err = t.LoadFile(fullPath)
+	}
+	if err == nil {
+		text, err = t.preprocess(fullPath, text, p.depth+1, p.tCheck)
 	}
 	if err != nil {
 		return 0, p.errorf(p.tagAt, "include %s: %w", path, err)
@@ -219,11 +223,15 @@ func (p *preprocessor) wrap(text string) (string, error) {
 	}
 	p.checkLimit("wrap in", p.wrapper)
 	t := p.t
-	wrapperText, err := t.LoadFile(p.wrapper)
+	fullPath, err := t.findFile(p.wrapper)
+	var wrapperText string
+	if err == nil {
+		wrapperText, err = t.LoadFile(fullPath)
+	}
 	if err != nil {
 		return "", p.errorf(p.wrapperAt, "wrapper %s: %w", p.wrapper, err)
 	}
-	wp := &preprocessor{t: t, fullPath: t.toFullPath(p.wrapper), depth: p.depth + 1,
+	wp := &preprocessor{t: t, fullPath: fullPath, depth: p.depth + 1,
 		tCheck: p.tCheck, isWrapper: true, content: text}
 	return wp.run(wrapperText)
 }

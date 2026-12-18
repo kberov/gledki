@@ -304,7 +304,7 @@ func TestFieldsFromCompiledFile(t *testing.T) {
 			t.Fatalf("%s: got %q", when, got)
 		}
 	}
-	compiledFile := newIn(t, root, tagsPair).toFullPath("page") + CompiledSuffix
+	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
 	if err := os.WriteFile(compiledFile, []byte("[${user . FirstName}|${If(true, user . FirstName)}]"), 0o600); err != nil {
 		t.Fatal(err)
 	}

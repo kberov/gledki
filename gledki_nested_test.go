@@ -173,7 +173,7 @@ func TestNestedOldCompiledFile(t *testing.T) {
 	const text = "<p>\n${If(Hello(), `x`)}</p>"
 	writeFiles(t, root, page(text))
 	tpls := newIn(t, root, tagsPair)
-	compiledFile := tpls.toFullPath("page") + CompiledSuffix
+	compiledFile := fullPathOf(t, tpls, "page") + CompiledSuffix
 	if err := os.WriteFile(compiledFile, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

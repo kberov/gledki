@@ -247,7 +247,7 @@ func TestLiteralsFromCompiledFile(t *testing.T) {
 	const wrong = "${If(`u`, `x`)}"
 	root := t.TempDir()
 	writeFiles(t, root, page("${If(true, 3)}"))
-	compiledFile := newIn(t, root, tagsPair).toFullPath("page") + CompiledSuffix
+	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
 	exec := func() (string, error) {
 		var out strings.Builder
 		_, err := newIn(t, root, tagsPair).Exec(&out, "page", Stash{})

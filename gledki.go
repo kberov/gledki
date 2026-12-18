@@ -794,14 +794,17 @@ type Gledki struct {
 	IncludeLimit int
 	// Any logger defining Debug, Error, Info, Warn... See [Logger].
 	Logger Logger
-	// fullPaths remembers, for each template path passed to toFullPath, the
-	// full path of the file which toFullPath found on disk. The next time the
+	// fullPaths remembers, for each template path passed to findFile, the
+	// full path of the file which findFile found on disk. The next time the
 	// same template is needed, its full path is taken from here, without
 	// checking the disk again. A [sync.Map] is used, because one Gledki
 	// instance is often used by many goroutines at the same time (for example
 	// one per HTTP request), and because every entry is written once and then
 	// only read – the case for which sync.Map is made.
 	fullPaths sync.Map
+	// openRoots are the opened roots: the path of a root folder => its
+	// *os.Root (see [Gledki.openRoot]).
+	openRoots sync.Map
 }
 
 const defaultLogHeader = `${prefix}:${level}:${short_file}:${line}`
@@ -965,7 +968,9 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 		builtinsRead.Store(true)
 	}
 	name := path
-	path = t.toFullPath(path)
+	if path, err = t.findFile(path); err != nil {
+		return nil, err
+	}
 	if CacheTemplates {
 		if compiledT, err = t.loadCompiled(path); err == nil {
 			t.byName.store(name, compiledT)
@@ -1112,13 +1117,20 @@ func (t *Gledki) loadFiles() error {
 // true, from memory, if it was already loaded before. Returns the template
 // text or error if template cannot be loaded.
 func (t *Gledki) LoadFile(path string) (string, error) {
-	path = t.toFullPath(path)
+	path, err := t.findFile(path)
+	if err != nil {
+		return "", err
+	}
 	if CacheTemplates {
 		if text, ok := t.files.load(path); ok && text != `` {
 			return text, nil
 		}
 	}
-	data, err := os.ReadFile(path)
+	r, rel, err := t.rootOf(path)
+	if err != nil {
+		return "", err
+	}
+	data, err := r.ReadFile(rel)
 	if err != nil {
 		return "", err
 	}
@@ -1141,42 +1153,6 @@ func (t *Gledki) MustLoadFile(path string) string {
 	return partial
 }
 
-// toFullPath returns the full path to the file of the template `path`. If
-// `path` is without extension, it appends [Gledki.Ext]. Then it looks in the
-// [Gledki.Roots] in their order and returns the first file, which exists and
-// can be read. If no such file is found, it returns `path` (with the
-// extension), and the caller gets an error when it tries to read the file.
-//
-// Looking for the file means opening it on disk, which is slow compared to the
-// rest of the work. So when [CacheTemplates] is true, the found full path is
-// remembered in [Gledki.fullPaths] and the next call with the same `path`
-// returns it without touching the disk. A path, for which no file was found,
-// is not remembered, so a file created later will still be found. When
-// CacheTemplates is false (during development), nothing is remembered, so a
-// file added to a root, which comes earlier in Roots, is used at once.
-func (t *Gledki) toFullPath(path string) string {
-	if fullPath, ok := t.fullPaths.Load(path); ok {
-		return fullPath.(string)
-	}
-	requested := path
-	if !strings.HasSuffix(path, t.Ext) {
-		path += t.Ext
-	}
-	for _, root := range t.Roots {
-		foundPath := path
-		if !strings.HasPrefix(path, root) {
-			foundPath = filepath.Join(root, path)
-		}
-		if isReadable(foundPath) {
-			if CacheTemplates {
-				t.fullPaths.Store(requested, foundPath)
-			}
-			return foundPath
-		}
-	}
-	return path
-}
-
 // MergeStash adds entries into [Gledki.Stash], used by [Gledki.Execute]. If
 // entries with the same key exist, they will be overridden with the new
 // values.
@@ -1190,25 +1166,25 @@ func (t *Gledki) MergeStash(data Stash) {
 // findRoots tries to find the given root paths and stores them as absolute. If
 // the provided roots are relative, the function expects the roots to be
 // relative to the executable file or to the current working directory. If
-// some of the roots does not exist, this function returns an error.
+// some of the roots does not exist or cannot be opened as an [os.Root], this
+// function returns an error.
 func (t *Gledki) findRoots(roots []string) error {
 	for _, root := range roots {
 		if !filepath.IsAbs(root) {
-			var absRoot string
-			if absRoot = findDirUp(root); absRoot != "" {
-				t.Roots = append(t.Roots, absRoot)
-				continue
+			absRoot := findDirUp(root)
+			if absRoot == "" {
+				return fmt.Errorf(
+					"gledki root directory '%s': %w! You have to create it",
+					root, os.ErrNotExist)
 			}
-			return fmt.Errorf(
-				"gledki root directory '%s': %w! You have to create it",
-				root, os.ErrNotExist)
+			root = absRoot
+		} else if !dirExists(root) {
+			return fmt.Errorf("gledki root directory '%s': %w", root, os.ErrNotExist)
 		}
-
-		if dirExists(root) {
-			t.Roots = append(t.Roots, root)
-			continue
+		if _, err := t.openRoot(root); err != nil {
+			return fmt.Errorf("gledki root directory '%s': %w", root, err)
 		}
-		return fmt.Errorf("gledki root directory '%s': %w", root, os.ErrNotExist)
+		t.Roots = append(t.Roots, root)
 	}
 	return nil
 }
@@ -1235,12 +1211,6 @@ func findDirUp(dir string) string {
 func dirExists(path string) bool {
 	finfo, err := os.Stat(path)
 	return err == nil && finfo.IsDir()
-}
-
-func isReadable(path string) bool {
-	fh, err := os.Open(path)
-	_ = fh.Close()
-	return err == nil
 }
 
 // Logger is implemented by gommon/log on which we depend.

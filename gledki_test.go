@@ -132,7 +132,7 @@ func TestExecute(t *testing.T) {
 	}
 
 	// Delete from t.compiled to load it from disk so this corner is covered too.
-	tpls.compiled.delete(tpls.toFullPath("view"))
+	tpls.compiled.delete(fullPathOf(t, tpls, "view"))
 	out.Reset()
 	_, _ = tpls.Execute(&out, "view")
 	outstr = out.String()
@@ -406,7 +406,7 @@ func expectPanic(t *testing.T, f func()) {
 	f()
 }
 
-func TestToFullPathRemembers(t *testing.T) {
+func TestFindFileRemembers(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "card"+filesExt)
 	if err := os.WriteFile(file, []byte("card"), 0o600); err != nil {
@@ -417,7 +417,7 @@ func TestToFullPathRemembers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := tpls.toFullPath("card"); got != file {
+	if got := fullPathOf(t, tpls, "card"); got != file {
 		t.Fatalf("first call: want %q, got %q", file, got)
 	}
 	// The file is removed from disk, but its full path was remembered, so
@@ -425,20 +425,20 @@ func TestToFullPathRemembers(t *testing.T) {
 	if err = os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	if got := tpls.toFullPath("card"); got != file {
+	if got := fullPathOf(t, tpls, "card"); got != file {
 		t.Fatalf("remembered: want %q, got %q", file, got)
 	}
 
 	// A path, for which no file was found, is not remembered: a file, created
 	// later, is found.
 	later := filepath.Join(root, "later"+filesExt)
-	if got := tpls.toFullPath("later"); got != "later"+filesExt {
-		t.Fatalf("missing file: want %q, got %q", "later"+filesExt, got)
+	if _, err = tpls.findFile("later"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing file: want fs.ErrNotExist, got %v", err)
 	}
 	if err = os.WriteFile(later, []byte("later"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := tpls.toFullPath("later"); got != later {
+	if got := fullPathOf(t, tpls, "later"); got != later {
 		t.Fatalf("created later: want %q, got %q", later, got)
 	}
 
@@ -449,14 +449,14 @@ func TestToFullPathRemembers(t *testing.T) {
 	if err = os.WriteFile(nocache, []byte("nocache"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := tpls.toFullPath("nocache"); got != nocache {
+	if got := fullPathOf(t, tpls, "nocache"); got != nocache {
 		t.Fatalf("no cache: want %q, got %q", nocache, got)
 	}
 	if err = os.Remove(nocache); err != nil {
 		t.Fatal(err)
 	}
-	if got := tpls.toFullPath("nocache"); got != "nocache"+filesExt {
-		t.Fatalf("no cache, removed: want %q, got %q", "nocache"+filesExt, got)
+	if _, err = tpls.findFile("nocache"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("no cache, removed: want fs.ErrNotExist, got %v", err)
 	}
 }
 
