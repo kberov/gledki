@@ -10,19 +10,19 @@ because it has no numbers, fields, calls, Exec, include or loops:
 
 | page                                   | Gledki           | stavki           | fasttemplate     | text/template      |
 |----------------------------------------|------------------|------------------|------------------|--------------------|
-| 20 values                              | 0.59µs, 0 allocs | 4.1µs, 42 allocs | 1.1µs, 20 allocs | 5.7µs, 42 allocs   |
-| 20 TagFuncs                            | 0.57µs, 0 allocs | 3.9µs, 42 allocs | 0.58µs, 0 allocs | 9.7µs, 42 allocs   |
-| 20 numbers                             | 1.4µs, 20 allocs | 4.9µs, 62 allocs | –                | 6.1µs, 42 allocs   |
-| 20 fields of a struct (`user.Email`)   | 2.0µs, 0 allocs  | 4.6µs, 64 allocs | –                | 10.3µs, 62 allocs  |
-| 20 deep values (`app.spec.env.region`) | 0.67µs, 0 allocs | 4.7µs, 45 allocs | 1.3µs, 20 allocs | 14.5µs, 154 allocs |
-| the same, with `SetDeep` every time    | 2.8µs, 13 allocs | 7.1µs, 58 allocs | 3.6µs, 33 allocs | 14.4µs, 154 allocs |
-| 20 choices (`IfElse`)                  | 2.2µs, 1 alloc   | 4.9µs, 62 allocs | –                | 4.2µs, 42 allocs   |
-| 20 choices by a field (`user.Enabled`) | 3.1µs, 1 alloc   | 4.5µs, 62 allocs | –                | 7.0µs, 42 allocs   |
-| 20 calls of a function                 | 3.6µs, 1 alloc   | 4.4µs, 24 allocs | –                | 19.8µs, 102 allocs |
-| 5 parts with `Exec`                    | 0.83µs, 1 alloc  | 1.3µs, 14 allocs | –                | 2.5µs, 22 allocs   |
-| 5 parts with `Exec` and `If`           | 1.4µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.5µs, 32 allocs   |
+| 20 values                              | 0.54µs, 0 allocs | 4.1µs, 42 allocs | 1.1µs, 20 allocs | 5.7µs, 42 allocs   |
+| 20 TagFuncs                            | 0.50µs, 0 allocs | 4.0µs, 42 allocs | 0.57µs, 0 allocs | 9.7µs, 42 allocs   |
+| 20 numbers                             | 1.4µs, 20 allocs | 4.8µs, 62 allocs | –                | 6.1µs, 42 allocs   |
+| 20 fields of a struct (`user.Email`)   | 1.2µs, 0 allocs  | 4.6µs, 64 allocs | –                | 10.0µs, 62 allocs  |
+| 20 deep values (`app.spec.env.region`) | 0.60µs, 0 allocs | 4.7µs, 45 allocs | 1.3µs, 20 allocs | 14.3µs, 154 allocs |
+| the same, with `SetDeep` every time    | 2.8µs, 13 allocs | 7.0µs, 58 allocs | 3.5µs, 33 allocs | 14.7µs, 154 allocs |
+| 20 choices (`IfElse`)                  | 1.7µs, 1 alloc   | 4.7µs, 62 allocs | –                | 4.2µs, 42 allocs   |
+| 20 choices by a field (`user.Enabled`) | 2.5µs, 1 alloc   | 4.4µs, 62 allocs | –                | 7.0µs, 42 allocs   |
+| 20 calls of a function                 | 3.0µs, 1 alloc   | 4.4µs, 24 allocs | –                | 19.7µs, 102 allocs |
+| 5 parts with `Exec`                    | 0.70µs, 1 alloc  | 1.3µs, 14 allocs | –                | 2.5µs, 22 allocs   |
+| 5 parts with `Exec` and `If`           | 1.2µs, 6 allocs  | 1.6µs, 19 allocs | –                | 3.5µs, 32 allocs   |
 | 5 parts from 5 items with `Each`       | 1.5µs, 4 allocs  | 1.3µs, 14 allocs | –                | 2.0µs, 15 allocs   |
-| 5 parts with `include`                 | 0.18µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.6µs, 22 allocs   |
+| 5 parts with `include`                 | 0.17µs, 0 allocs | 1.3µs, 14 allocs | –                | 2.6µs, 22 allocs   |
 
 ```sh
 go test -run XXX -bench Compare -count 6 . | tee compare.txt
