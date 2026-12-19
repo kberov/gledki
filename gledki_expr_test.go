@@ -5,6 +5,8 @@ import (
 	"go/parser"
 	"strings"
 	"testing"
+
+	"github.com/labstack/gommon/log"
 )
 
 // exprCase is a tag content and whether quickExpr has to parse it itself.
@@ -24,9 +26,26 @@ var exprCases = []exprCase{
 	{name: "path", content: "Exec(`partials/form`)", quick: true},
 	{name: "nested call", content: "If(a, Unless(b, `x`))", quick: true},
 	{name: "no arguments", content: "f()", quick: true},
+	{name: "most nested calls", content: nestedCalls(maxNesting, " "), quick: true},
+	{name: "too many nested calls", content: nestedCalls(maxNesting+1, " ")},
+	{name: "most nested calls on many lines", content: nestedCalls(maxNesting, "\n\t"), quick: true},
+	{name: "too many nested calls on many lines", content: nestedCalls(maxNesting+1, "\n\t")},
+	{name: "too many calls one after another", content: "f" + strings.Repeat("()", maxNesting+1)},
+	{name: "many calls next to each other", content: "f(" + strings.Repeat("g(a), ", 200) + "a)", quick: true},
 	{name: "zero", content: "0", quick: true},
 	{name: "true", content: "true", quick: true},
-	{name: "new line", content: "a\nb"},
+	{name: "new line at the start", content: "\n\tf(a)", quick: true},
+	{name: "new line after (", content: "f(\n\ta)", quick: true},
+	{name: "new line after a comma", content: "f(a,\n\n  b)", quick: true},
+	{name: "new line after a dot", content: "a.\n\tb", quick: true},
+	{name: "new line of Windows", content: "f(\r\n\ta,\r\n\tb)", quick: true},
+	{name: "new line in empty parentheses", content: "f(\n)", quick: true},
+	{name: "trailing comma and new line", content: "f(\n\ta,\n\tg(\n\t\tb,\n\t),\n)", quick: true},
+	{name: "new line between names", content: "a\nb"},
+	{name: "new line before a comma", content: "f(a\n, b)"},
+	{name: "new line before )", content: "f(a\n)"},
+	{name: "new line before (", content: "f\n(a)"},
+	{name: "new line before a dot", content: "a\n.b"},
 	{name: "escape", content: `"a\n"`},
 	{name: "hexadecimal", content: "0x1"},
 	{name: "exponent", content: "1e3"},
@@ -40,9 +59,49 @@ var exprCases = []exprCase{
 	{name: "index", content: "a[0]"},
 	{name: "comment", content: "a /* c */"},
 	{name: "operator", content: "a + b"},
-	{name: "trailing comma", content: "f(a,)"},
+	{name: "trailing comma", content: "f(a,)", quick: true},
+	{name: "only a comma", content: "f(,)"},
+	{name: "two commas", content: "f(a,,)"},
 	{name: "unclosed raw string", content: "`a"},
 	{name: "empty", content: ""},
+}
+
+// nestedCalls returns `n` calls of If, each in the part of the one before it,
+// with `space` before each part.
+func nestedCalls(n int, space string) string {
+	return strings.Repeat("If(a,"+space, n) + "`x`" + strings.Repeat(")", n)
+}
+
+// TestTooComplexWarning checks that a tag, which is too complex for the small
+// parser, still works and is logged with its template file and line.
+func TestTooComplexWarning(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		n      int
+		space  string
+		warned bool
+	}{
+		{"most", maxNesting, " ", false},
+		{"too many", maxNesting + 1, " ", true},
+		{"most on many lines", maxNesting, "\n\t", false},
+		{"too many on many lines", maxNesting + 1, "\n\t", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"page.htm": "a\n${" + nestedCalls(c.n, c.space) + "}"})
+			tpls := newIn(t, root, tagsPair)
+			var logged strings.Builder
+			tpls.Logger = log.New("test")
+			tpls.Logger.SetOutput(&logged)
+			tpls.Logger.SetLevel(log.WARN)
+			if got := execute(t, tpls, "page", Stash{"a": true}); got != "a\nx" {
+				t.Errorf("got %q", got)
+			}
+			if got := strings.Contains(logged.String(), "page.htm, line 2: the tag is too complex"); got != c.warned {
+				t.Errorf("warning is %v, want %v: %q", got, c.warned, logged.String())
+			}
+		})
+	}
 }
 
 // TestQuickExpr checks which contents quickExpr parses itself, and that it

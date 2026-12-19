@@ -23,8 +23,8 @@ func parseExpr(content string) (ast.Expr, error) {
 // [parser.ParseExpr], with the same places, but only when the content has
 // nothing but names (also with dots), calls, strings in “ or "" without a
 // backslash, decimal integers and floats (also with a minus before them),
-// spaces and tabs, and is not too complex (see [maxNesting]). For anything
-// else ok is false and go/parser decides.
+// spaces, tabs and new lines (see [quickParser.lines]), and is not too complex
+// (see [maxNesting]). For anything else ok is false and go/parser decides.
 //
 // Why it exists: a program run as CGI is a new process for every request, and
 // it parses the calls of the compiled files again. go/parser is made for all of
@@ -32,7 +32,7 @@ func parseExpr(content string) (ast.Expr, error) {
 // compiled file with calls went into it.
 func quickExpr(content string) (e ast.Expr, ok bool) {
 	p := quickParser{s: content}
-	p.space()
+	p.lines()
 	if e, ok = p.expr(); !ok {
 		return nil, false
 	}
@@ -45,7 +45,7 @@ func quickExpr(content string) (e ast.Expr, ok bool) {
 // maxNesting is how many calls and dots, one in another or one after another,
 // [quickExpr] takes. go/parser has a limit too (100000), because a parser, which
 // calls itself for each of them, would fill the stack, and that stops the whole
-// program. 100 is much more than a template needs.
+// program. 50 is much more than a template needs.
 const maxNesting = 50
 
 // tooComplex tells whether the tag content `content` has more than
@@ -55,7 +55,7 @@ func tooComplex(content string) bool {
 		return false
 	}
 	p := quickParser{s: content}
-	p.space()
+	p.lines()
 	_, ok := p.expr()
 	return !ok && p.nesting > maxNesting
 }
@@ -76,6 +76,15 @@ func (p *quickParser) pos() token.Pos {
 // space skips spaces and tabs.
 func (p *quickParser) space() {
 	for p.i < len(p.s) && (p.s[p.i] == ' ' || p.s[p.i] == '\t') {
+		p.i++
+	}
+}
+
+// lines skips spaces, tabs and new lines. It is for the places, where an
+// expression in Go may continue on the next line: at the start and after "(",
+// "," and ".". Anywhere else a new line ends the expression, as in Go.
+func (p *quickParser) lines() {
+	for p.space(); p.i < len(p.s) && (p.s[p.i] == '\n' || p.s[p.i] == '\r'); p.space() {
 		p.i++
 	}
 }
@@ -171,7 +180,7 @@ func (p *quickParser) operand() (ast.Expr, bool) {
 		}
 		if p.s[p.i] == '.' {
 			p.i++
-			p.space()
+			p.lines()
 			sel, ok := p.name()
 			if !ok {
 				return nil, false
@@ -202,38 +211,32 @@ func (p *quickParser) name() (*ast.Ident, bool) {
 	return &ast.Ident{NamePos: token.Pos(start + 1), Name: name}, true
 }
 
-// call parses the arguments of a call of `fun`, from its "(" to its ")",
-// without a comma after the last argument.
+// call parses the arguments of a call of `fun`, from its "(" to its ")". As in
+// Go, there may be a comma after the last argument, so that ")" can be on a
+// line of its own.
 func (p *quickParser) call(fun ast.Expr) (*ast.CallExpr, bool) {
 	c := &ast.CallExpr{Fun: fun, Lparen: p.pos()}
 	p.i++
-	p.space()
-	if p.i < len(p.s) && p.s[p.i] == ')' {
-		c.Rparen = p.pos()
-		p.i++
-		return c, true
-	}
-	for {
+	for p.lines(); p.i < len(p.s) && p.s[p.i] != ')'; p.lines() {
 		arg, ok := p.expr()
 		if !ok {
 			return nil, false
 		}
 		c.Args = append(c.Args, arg)
-		if p.space(); p.i >= len(p.s) {
+		if p.space(); p.i < len(p.s) && p.s[p.i] == ')' {
+			break
+		}
+		if p.i >= len(p.s) || p.s[p.i] != ',' {
 			return nil, false
 		}
-		switch p.s[p.i] {
-		case ')':
-			c.Rparen = p.pos()
-			p.i++
-			return c, true
-		case ',':
-			p.i++
-			p.space()
-		default:
-			return nil, false
-		}
+		p.i++
 	}
+	if p.i >= len(p.s) {
+		return nil, false
+	}
+	c.Rparen = p.pos()
+	p.i++
+	return c, true
 }
 
 // isLetter and isDigit tell the letters and the digits of Go names, as the

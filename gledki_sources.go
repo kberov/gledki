@@ -136,10 +136,14 @@ type sourceList struct {
 // FileInfo `info`, if this name is not kept yet. Its path is relative to the
 // folder of the compiled file, for example ../common/page.htm, so that a person
 // can follow it from there, and it stays right, when the folder with all the
-// roots is moved.
+// roots is moved. It is written with / on every system, as in the templates;
+// [filepath.Join] in checkSources turns it back into \ on Windows.
 func (s *sourceList) add(name, fullPath string, info fs.FileInfo) {
 	path, err := filepath.Rel(s.dir, fullPath)
-	if err != nil { // on another drive (Windows)
+	if err != nil {
+		// On another drive (Windows). TODO: checkSources joins this absolute
+		// path to the folder of the compiled file, so the compiled file is made
+		// again in every process. The output is right. Not tried on Windows.
 		path = fullPath
 	}
 	for _, f := range s.list {
@@ -147,7 +151,14 @@ func (s *sourceList) add(name, fullPath string, info fs.FileInfo) {
 			return
 		}
 	}
-	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), name: name, path: path})
+	s.list = append(s.list,
+		sourceFile{
+			modTime: info.ModTime(),
+			size:    info.Size(),
+			name:    name,
+			path:    filepath.ToSlash(path),
+		},
+	)
 }
 
 // errStale is wrapped by the error of a compiled file, which has to be made
