@@ -194,8 +194,13 @@ func (p *preprocessor) placeholder(w io.Writer, content string) (int, error) {
 // checkCall checks the tag content `content` with [parseCall]. A wrong call
 // of a builtin is an error with the template file and the line. A call of an
 // unknown function is not an error: it is kept as the problem of the
-// compilation (see [tagCheck]) and the tag stays a placeholder.
+// compilation (see [tagCheck]) and the tag stays a placeholder. A tag, which
+// is too complex (see [tooComplex]), works, but is logged as a warning.
 func (p *preprocessor) checkCall(content string) error {
+	if tooComplex(content) {
+		p.t.Logger.Warn(p.errorf(p.tagAt, "the tag is too complex: more than %d nested calls or dots; "+
+			"implement this as a function in Go", maxNesting))
+	}
 	_, err := parseCall(content)
 	switch {
 	case err == nil:

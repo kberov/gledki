@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -22,7 +23,8 @@ func parseExpr(content string) (ast.Expr, error) {
 // [parser.ParseExpr], with the same places, but only when the content has
 // nothing but names (also with dots), calls, strings in “ or "" without a
 // backslash, decimal integers and floats (also with a minus before them),
-// spaces and tabs. For anything else ok is false and go/parser decides.
+// spaces and tabs, and is not too complex (see [maxNesting]). For anything
+// else ok is false and go/parser decides.
 //
 // Why it exists: a program run as CGI is a new process for every request, and
 // it parses the calls of the compiled files again. go/parser is made for all of
@@ -40,10 +42,30 @@ func quickExpr(content string) (e ast.Expr, ok bool) {
 	return e, true
 }
 
-// quickParser is the state of [quickExpr]: the content and where it is in it.
+// maxNesting is how many calls and dots, one in another or one after another,
+// [quickExpr] takes. go/parser has a limit too (100000), because a parser, which
+// calls itself for each of them, would fill the stack, and that stops the whole
+// program. 100 is much more than a template needs.
+const maxNesting = 50
+
+// tooComplex tells whether the tag content `content` has more than
+// [maxNesting] calls and dots one in another or one after another.
+func tooComplex(content string) bool {
+	if strings.Count(content, "(")+strings.Count(content, ".") <= maxNesting {
+		return false
+	}
+	p := quickParser{s: content}
+	p.space()
+	_, ok := p.expr()
+	return !ok && p.nesting > maxNesting
+}
+
+// quickParser is the state of [quickExpr]: the content, where it is in it and
+// in how many calls and dots it is.
 type quickParser struct {
-	s string
-	i int
+	s       string
+	i       int
+	nesting int
 }
 
 // pos returns the place of the current byte, as go/parser counts it.
@@ -135,20 +157,19 @@ func (p *quickParser) str() (*ast.BasicLit, bool) {
 }
 
 // operand parses a name and then its selectors (`.name`) and calls
-// (`(arguments)`), as many as there are.
+// (`(arguments)`), as many as there are, up to [maxNesting].
 func (p *quickParser) operand() (ast.Expr, bool) {
 	var e ast.Expr
 	var ok bool
 	if e, ok = p.name(); !ok {
 		return nil, false
 	}
-	for {
-		p.space()
-		if p.i >= len(p.s) {
-			return e, true
+	outside := p.nesting
+	for p.space(); p.i < len(p.s) && (p.s[p.i] == '.' || p.s[p.i] == '('); p.space() {
+		if p.nesting++; p.nesting > maxNesting {
+			return nil, false
 		}
-		switch p.s[p.i] {
-		case '.':
+		if p.s[p.i] == '.' {
 			p.i++
 			p.space()
 			sel, ok := p.name()
@@ -156,14 +177,12 @@ func (p *quickParser) operand() (ast.Expr, bool) {
 				return nil, false
 			}
 			e = &ast.SelectorExpr{X: e, Sel: sel}
-		case '(':
-			if e, ok = p.call(e); !ok {
-				return nil, false
-			}
-		default:
-			return e, true
+		} else if e, ok = p.call(e); !ok {
+			return nil, false
 		}
 	}
+	p.nesting = outside
+	return e, true
 }
 
 // name parses an identifier, which is not a keyword of Go.
