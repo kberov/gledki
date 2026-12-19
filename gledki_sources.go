@@ -1,11 +1,10 @@
 package gledki
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,9 +18,9 @@ import (
 const compiledVersion = 1
 
 // sourceFile is a template file, from which a compiled text was made: when it
-// was changed, how big it is and its path relative to its root. A compiled file
-// keeps its source files in its header, so that it can be made again, when one
-// of them is different.
+// was changed, how big it is and its path relative to the folder of the
+// compiled file. A compiled file keeps its source files in its header, so that
+// it can be made again, when one of them is different.
 type sourceFile struct {
 	modTime time.Time
 	size    int64
@@ -39,7 +38,7 @@ func headerStart(tags [2]string) string {
 //
 //	${# gledki 1
 //	2026-12-17T12:55:03.123456789Z 112 invoices_invoice.htm
-//	2026-12-10T08:11:40.5Z 2210 layouts/default.htm
+//	2026-12-10T08:11:40.5Z 2210 ../common/layouts/default.htm
 //	}
 //
 // Each line has the time of the last change (UTC), the size in bytes and the
@@ -109,24 +108,27 @@ func parseHeader(tags [2]string, data string) (sources []sourceFile, text string
 
 // sourceList collects the source files of one compilation: the main template
 // file, its wrapper and the included files, each once. One sourceList is used
-// by one compilation only.
+// by one compilation only. `dir` is the folder of the compiled file.
 type sourceList struct {
+	dir  string
 	list []sourceFile
 }
 
-// add keeps the template file `fullPath` with its FileInfo `info`, with its
-// path relative to its root (see [Gledki.deepestRoot]), if it is not kept yet.
-func (s *sourceList) add(t *Gledki, fullPath string, info fs.FileInfo) {
-	_, rel, ok := t.deepestRoot(fullPath)
-	if !ok || info == nil {
-		return
+// add keeps the template file `fullPath` with its FileInfo `info`, if it is not
+// kept yet. Its path is relative to the folder of the compiled file, for example
+// ../common/page.htm, so that a person can follow it from there, and it stays
+// right, when the folder with all the roots is moved.
+func (s *sourceList) add(fullPath string, info fs.FileInfo) {
+	path, err := filepath.Rel(s.dir, fullPath)
+	if err != nil { // on another drive (Windows)
+		path = fullPath
 	}
 	for _, f := range s.list {
-		if f.path == rel {
+		if f.path == path {
 			return
 		}
 	}
-	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), path: rel})
+	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), path: path})
 }
 
 // errStale is wrapped by the error of a compiled file, which has to be made
@@ -134,66 +136,58 @@ func (s *sourceList) add(t *Gledki, fullPath string, info fs.FileInfo) {
 var errStale = errors.New("made from other template files")
 
 // checkSources returns an error wrapping [errStale], when one of the source
-// files `sources` of the compiled file of the main template file `fullPath`
-// is different now: for every source the first file with its path in the
-// [Gledki.Roots] is found, and its time or its size is different, or it is
-// missing. The first source is the main template file itself, whose FileInfo
-// `info` is already known (nil, if it is not).
+// files `sources` of a compiled file in the folder `dir` is different now:
+// another file is found first in the [Gledki.Roots], its time or its size is
+// different, or it is missing. The first source must be the main template file
+// `fullPath`, whose FileInfo `info` is already known.
+//
+// A path in the header is only compared: the files are looked for as the
+// template files always are, so a header, changed by hand, reads nothing
+// outside the roots.
 //
 // Why different and not only newer: a template file, copied with its old time
 // (from a backup, with cp -p or rsync -t), or compiled while the clock was
 // ahead, would be taken for an older one and the old compiled text would be
 // shown without a word. Different makes it again at most once too often.
-func (t *Gledki) checkSources(fullPath string, info fs.FileInfo, sources []sourceFile) error {
-	_, mainRel, _ := t.deepestRoot(fullPath)
-	if len(sources) == 0 || sources[0].path != mainRel {
-		return fmt.Errorf("%s: %w", fullPath, errStale)
+func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []sourceFile) error {
+	if len(sources) == 0 {
+		return errStale
 	}
 	for i, s := range sources {
-		current := info
-		if i > 0 || current == nil {
+		path, found, current := filepath.Join(dir, s.path), fullPath, info
+		if i > 0 {
+			_, rel, ok := t.deepestRoot(path)
+			if !ok {
+				return fmt.Errorf("template %s: %w: %w", s.path, errStale, errOutsideRoots)
+			}
 			var err error
-			if _, current, err = t.findInfo(s.path); err != nil {
+			if found, current, err = t.findInfo(rel); err != nil {
 				return fmt.Errorf("%w: %w", errStale, err)
 			}
 		}
-		if !current.ModTime().Equal(s.modTime) || current.Size() != s.size {
+		if found != path || !current.ModTime().Equal(s.modTime) || current.Size() != s.size {
 			return fmt.Errorf("template %s: %w", s.path, errStale)
 		}
 	}
 	return nil
 }
 
-// rootsMark returns a short mark of the list of root folders `roots`: the
-// first 3 bytes of the SHA-256 of their absolute paths, as 6 hexadecimal
-// digits. The same roots in the same order have the same mark, in every
-// process; in another order they find other files, so they have another one.
-func rootsMark(roots []string) string {
-	full := make([]string, len(roots))
-	for i, root := range roots {
-		full[i] = filepath.Clean(absRoot(root))
-	}
-	sum := sha256.Sum256([]byte(strings.Join(full, "\x00")))
-	return hex.EncodeToString(sum[:3])
-}
-
-// compiledName returns the name of the compiled file of the template file
-// `name` (a full path or a path relative to its root): page.htmc for page.htm,
-// when there is one root, and page.3f9a1c.htmc with the mark of the roots (see
-// [rootsMark]), when they are more.
+// compiledFile returns the place of the compiled file of the template file
+// `fullPath`: the first of the [Gledki.Roots] and the path in it. It is the path
+// of the template file in its own root with [CompiledSuffix], for example
+// winter/page.htmc for common/page.htm, when the roots are winter and common.
 //
-// Why the mark: the compiled text depends on all the roots, because an
-// included file is looked for in all of them. Two sites with a common root and
-// their own menu.htm make different compiled texts from the same page.htm. With
-// one compiled file each would replace the file of the other, and could even
-// show it, when both menus have the same time and size.
-//
-// It is made each time a compiled file is read or written, and not once in
-// [New], because a root may be added to [Gledki.Roots] after New. A template,
-// which is in memory, does not need it.
-func (t *Gledki) compiledName(name string) string {
-	if len(t.Roots) < 2 {
-		return name + CompiledSuffix
+// Why in the first root and not next to the template file: the compiled text
+// depends on all the roots, because an included file is looked for in all of
+// them. Two sites with a common root and their own menu.htm make different
+// compiled texts from the same page.htm, and next to it each would replace the
+// file of the other. The first root is the own folder of the site (see Roots in
+// the package documentation).
+func (t *Gledki) compiledFile(fullPath string) (*os.Root, string, error) {
+	_, rel, ok := t.deepestRoot(fullPath)
+	if !ok {
+		return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
 	}
-	return strings.TrimSuffix(name, t.Ext) + "." + rootsMark(t.Roots) + t.Ext + CompiledSuffix
+	r, err := t.openRoot(absRoot(t.Roots[0]))
+	return r, rel + CompiledSuffix, err
 }

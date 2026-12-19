@@ -225,17 +225,19 @@ The documentation uses these words for the different notions of a template:
     the spaces around the content of every tag trimmed. The directives are
     already replaced in it; only the placeholders for the values in the [Stash]
     are left. [Gledki.Compile] returns it.
-  - compiled file: the file `fullPath` + [CompiledSuffix] (for example
-    `view.htmc`) next to the template file, so it is inside the roots too. It
-    starts with a header, a comment, which lists the template files it was
-    made from (the template file, its wrapper and the included files), each
-    with its modification time and size; the compiled text follows. When one
+  - compiled file: the file with the name of the template file and
+    [CompiledSuffix] (for example `view.htmc`). It is in the first of the
+    [Gledki.Roots], in the same folder as the template file in its own root;
+    so with one root it is next to the template file. It starts with a header,
+    a comment, which lists the template files it was made from (the template
+    file, its wrapper and the included files), each with its modification
+    time, its size and its path from the folder of the compiled file, for
+    example `../common/view.htm`; the compiled text follows. When one
     of these files is different (another time or size, or it is missing), or
     the first file with its path in the roots is another one, the compiled
     file is made again. A compiled file without a header (of an older
     version) is made again too. So nothing has to be deleted after a change
-    or an update. When there is more than one root, the name has also a short
-    mark of the list of roots, for example `view.3f9a1c.htmc` (see Roots).
+    or an update.
   - parsed template: the steps of a compiled text – its pieces and the tags
     between them, with the ready call (see Calls) or dotted name (see Dot
     notation) of each tag next to it. They are made once, so executing them
@@ -286,17 +288,17 @@ Exec, also in a template found in the last root. So a theme has only the
 templates it changes, for example only `menu.htm`: the common `page.htm`
 includes the menu of the theme. The last root has everything else.
 
-Each site has its own Gledki instance (see the example New (ManySites)). Keep
-them by the name of the site, which the program knows, and not by the Host of
-the request: a visitor can send any Host. Do not change Gledki.Roots, while
-templates are executed.
+Each site has its own Gledki instance and one Gledki serves one site. See the
+example New (ManySites). You keep them by the name of the site, which the
+program knows, and not by the Host of the request: a visitor can send any Host.
+Do not change Gledki.Roots, while templates are executed.
 
-The compiled text depends on the whole list of roots. So when there is more
-than one root, every list has its own compiled files, with a short mark of the
-list in the name: `page.3f9a1c.htmc` for слово.бг and `page.b07e42.htmc` for
-example.com, both next to the common `page.htm`. The same roots in the same
-order use the same file. When the folders are moved, the mark is another one
-and the old files are not used any more, so they can be deleted (`*.htmc`).
+The compiled files are written in the first root, and its missing folders are
+made: for слово.бг the common `page.htm` is compiled to
+`root/sites/слово.бг/themes/winter/page.htmc`. So give the own folder of the
+site first, as above, and let the program write in it: sites with the same
+first root make the compiled files of each other again, and without
+permission to write every new process compiles again.
 
 The folder of a site may contain its own theme, as above, but do not
 give as a root a folder, which contains the folders of other sites (`root`

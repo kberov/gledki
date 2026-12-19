@@ -154,7 +154,7 @@ func (p *preprocessor) include(w io.Writer, path string) (int, error) {
 	fullPath, file, err := t.loadFile(path)
 	var text string
 	if err == nil {
-		p.sources.add(t, fullPath, file.info)
+		p.sources.add(fullPath, file.info)
 		text, err = t.preprocess(fullPath, file.text, p.depth+1, p.tCheck, p.sources)
 	}
 	if err != nil {
@@ -226,7 +226,7 @@ func (p *preprocessor) wrap(text string) (string, error) {
 	if err != nil {
 		return "", p.errorf(p.wrapperAt, "wrapper %s: %w", p.wrapper, err)
 	}
-	p.sources.add(t, fullPath, file.info)
+	p.sources.add(fullPath, file.info)
 	wp := &preprocessor{t: t, fullPath: fullPath, depth: p.depth + 1,
 		tCheck: p.tCheck, sources: p.sources, isWrapper: true, content: text}
 	return wp.run(file.text)

@@ -99,13 +99,17 @@ func writeCompiled(tb testing.TB, gld *Gledki, path, text string) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	sources := &sourceList{}
-	sources.add(gld, fullPath, info)
+	r, rel, err := gld.compiledFile(fullPath)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	sources := &sourceList{dir: filepath.Dir(filepath.Join(r.Name(), rel))}
+	sources.add(fullPath, info)
 	header, err := formatHeader(gld.Tags, sources.list)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err = os.WriteFile(gld.compiledName(fullPath), []byte(header+text), 0o600); err != nil {
+	if err = r.WriteFile(rel, []byte(header+text), 0o600); err != nil {
 		tb.Fatal(err)
 	}
 }
