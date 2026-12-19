@@ -4,7 +4,6 @@ import (
 	"go/parser"
 	"io"
 	"math"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -247,17 +246,12 @@ func TestLiteralsFromCompiledFile(t *testing.T) {
 	const wrong = "${If(`u`, `x`)}"
 	root := t.TempDir()
 	writeFiles(t, root, page("${If(true, 3)}"))
-	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
 	exec := func() (string, error) {
 		var out strings.Builder
 		_, err := newIn(t, root, tagsPair).Exec(&out, "page", Stash{})
 		return out.String(), err
 	}
-	writeWrong := func() {
-		if err := os.WriteFile(compiledFile, []byte(wrong), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeWrong := func() { writeCompiled(t, newIn(t, root, tagsPair), "page", wrong) }
 	for _, step := range []string{"first", "from the compiled file"} {
 		if got, err := exec(); got != "3" || err != nil {
 			t.Fatalf("%s: got %q, %v", step, got, err)

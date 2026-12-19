@@ -4,7 +4,7 @@ Package gledki provides a templates and data manager, and a preprocessor for
 [fasttemplate].
 
 Because fasttemplate is minimalistic, the need for this wrapper arose. Two
-template directives were implemented – `wrapper` and `include`. They make
+template directives were implemented – `wrapper` and `include`. They made
 [gledki](https://pkg.go.dev/github.com/kberov/gledki) powerful enough for use in big and complex web applications.
 Directives are applied and comments `${# …}` are removed in one pass when a
 template is compiled; a line with only comments is removed entirely.
@@ -212,28 +212,22 @@ Basic:
 The documentation uses these words for the different notions of a template:
 
   - template file: a file on disk under one of the [Gledki.Roots], for
-    example `tpls/myhandler/view.htm`. `path` is the path, passed to a
-    method, for example `myhandler/view`; `fullPath` is the full path of the
-    template file, for example `tpls/myhandler/view.htm` (root `tpls`,
-    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order,
-    only inside them (see Roots). The first found template file is used, so a
-    root before another one can have its own files with the same names, which
-    is convenient for themes, multi-domain sites and so on.
-  - template text: the content of a template file, as it is read from disk.
-  - compiled text: the text, produced from a template text after applying the
-    directives `wrapper` and `include`, with the comments `${# …}` removed and
-    the spaces around the content of every tag trimmed. The directives are
-    already replaced in it; only the placeholders for the values in the [Stash]
-    are left. [Gledki.Compile] returns it.
-  - compiled file: the file `fullPath` + [CompiledSuffix] (for example
-    `view.htmc`) next to the template file, so it is inside the roots too. It
-    contains the compiled text.
-  - parsed template: the steps of a compiled text – its pieces and the tags
-    between them, with the ready call (see Calls) or dotted name (see Dot
-    notation) of each tag next to it. They are made once, so executing them
-    only writes the output.
-  - compiled template: the compiled text together with its parsed template,
-    kept in memory. It only exists during runtime (for now).
+    example `tpls/myhandler/view.htm`. The methods take its `path` without the
+    root and the extension: `myhandler/view`. The first file, found in the
+    roots, is used (see Roots).
+  - template text: the content of a template file.
+  - compiled text: the template text with the directives `wrapper` and
+    `include` replaced by the texts of their files, and without comments. Only
+    the placeholders are left in it. [Gledki.Compile] returns it.
+  - compiled file: the file with the compiled text, for example `view.htmc`
+    (see [CompiledSuffix]). It is in the first of the [Gledki.Roots], in the
+    same folder as the template file in its own root. It is made again, when
+    one of the template files it was made from is changed, so it never has to
+    be deleted.
+  - parsed template: the compiled text, cut once into pieces of text and tags,
+    so that executing it only writes the output.
+  - compiled template: the compiled text and its parsed template, kept in
+    memory.
 
 ## Roots
 
@@ -270,9 +264,27 @@ with the theme winter:
 	}
 
 For example.com without a theme:
-`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
-Gledki instance. With the reverse order the common template would always be
-taken. The folder of a site may contain its own theme, as above, but do not
+`[]string{"root/sites/example.com", "root/common"}`. With the reverse order
+the common template would always be taken.
+
+The search starts again from the first root for every `include`, `wrapper` and
+Exec, also in a template found in the last root. So a theme has only the
+templates it changes, for example only `menu.htm`: the common `page.htm`
+includes the menu of the theme. The last root has everything else.
+
+Each site has its own Gledki instance and one Gledki serves one site. See the
+example New (ManySites). You keep them by the name of the site, which the
+program knows, and not by the Host of the request: a visitor can send any Host.
+Do not change Gledki.Roots, while templates are executed.
+
+The compiled files are written in the first root, and its missing folders are
+made: for слово.бг the common `page.htm` is compiled to
+`root/sites/слово.бг/themes/winter/page.htmc`. So give the own folder of the
+site first, as above, and let the program write in it: sites with the same
+first root make the compiled files of each other again, and without
+permission to write every new process compiles again.
+
+The folder of a site may contain its own theme, as above, but do not
 give as a root a folder, which contains the folders of other sites (`root`
 before `root/common`): it would let a site reach the templates of the other
 sites, because their paths are inside that root.
@@ -385,10 +397,7 @@ with [go/parser.ParseExpr], so the names are Go identifiers (потребите�
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
 ${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
-removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
-version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files (for example `*.htmc`)
-after an update.
+removed, so ${us er.FirstName} is not a dotted name.
 
 In the arguments of a call the spaces stay in the text of the call that the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
@@ -826,14 +835,14 @@ stavki does. This is how Gledki started to evolve.
 [stavki.IfElse]: https://pkg.go.dev/github.com/kberov/gledki/stavki#IfElse
 [stavki.Unless]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Unless
 [stavki.Set]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Set
-[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
-[Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
+[Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
+[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [https://kro.run]: https://kro.run
 [stavki.DeepLimit]: https://pkg.go.dev/github.com/kberov/gledki/stavki#DeepLimit
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
@@ -1376,6 +1385,69 @@ Output:
 
 ```text
 <ol><li>1. Go</li><li>2. C</li></ol>
+```
+
+### New (ManySites)
+
+One program serves many sites. Every site has its own theme with only the
+templates it changes; the rest are taken from the common root.
+
+```go
+package gledki_test
+
+import (
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/kberov/gledki"
+)
+
+// site returns a function, which makes the Gledki of a site with these roots,
+// when it is called for the first time, and returns the same one after that.
+// It can be called by many goroutines at the same time. So a program, run as
+// CGI, makes only the Gledki of the requested site.
+func site(roots ...string) func() (*gledki.Gledki, error) {
+	return sync.OnceValues(func() (*gledki.Gledki, error) {
+		return gledki.New(roots, ".htm", [2]string{"${", "}"}, false)
+	})
+}
+
+// One program serves many sites. Every site has its own theme with only the
+// templates it changes; the rest are taken from the common root.
+func ExampleNew_manySites() {
+	const dir = "testdata/tpls/examples/sites/"
+	// The map is only read after this, so it needs no lock.
+	sites := map[string]func() (*gledki.Gledki, error){
+		"слово.бг":    site(dir+"winter", dir+"common"),
+		"example.com": site(dir+"summer", dir+"common"),
+	}
+	for _, domain := range []string{"слово.бг", "example.com"} {
+		site, ok := sites[domain]
+		if !ok {
+			fmt.Printf("unknown domain %q\n", domain)
+			continue
+		}
+		g, err := site()
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		if _, err = g.Exec(os.Stdout, "page", gledki.Stash{"domain": domain}); err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println()
+	}
+}
+```
+
+Output:
+
+```text
+<h1>слово.бг</h1>
+the winter menu
+<h1>example.com</h1>
+the common menu
 ```
 
 ### Package (TagFuncs)

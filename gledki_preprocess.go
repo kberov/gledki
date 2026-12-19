@@ -39,9 +39,9 @@ const lineMarker = "\x00"
 //
 // A template text with a NUL byte is an error (see [lineMarker]). An error of
 // reading an included or a wrapper file names the template file and the line
-// of the directive.
-func (t *Gledki) preprocess(fullPath, text string, depth int, tCheck *tagCheck) (string, error) {
-	p := &preprocessor{t: t, fullPath: fullPath, depth: depth, tCheck: tCheck}
+// of the directive. Every included and wrapper file is added to `sources`.
+func (t *Gledki) preprocess(fullPath, text string, depth int, tCheck *tagCheck, sources *sourceList) (string, error) {
+	p := &preprocessor{t: t, fullPath: fullPath, depth: depth, tCheck: tCheck, sources: sources}
 	return p.run(text)
 }
 
@@ -71,8 +71,9 @@ type preprocessor struct {
 	next      int    // where the search for the next tag starts in text
 	depth     int    // how deep the template file is included
 	tCheck    *tagCheck
-	wrapper   string // the argument of the first `wrapper` found, or ""
-	wrapperAt int    // where the first `wrapper` starts in text
+	sources   *sourceList // the template files of the compilation
+	wrapper   string      // the argument of the first `wrapper` found, or ""
+	wrapperAt int         // where the first `wrapper` starts in text
 	// isWrapper is true, when the template file is the wrapper file of
 	// `content`, the already processed text of the file it wraps.
 	isWrapper bool
@@ -150,13 +151,11 @@ func (p *preprocessor) setWrapper(w io.Writer, path string) (int, error) {
 func (p *preprocessor) include(w io.Writer, path string) (int, error) {
 	p.checkLimit("include", path)
 	t := p.t
-	fullPath, err := t.findFile(path)
+	fullPath, file, err := t.loadFile(path)
 	var text string
 	if err == nil {
-		text, err = t.LoadFile(fullPath)
-	}
-	if err == nil {
-		text, err = t.preprocess(fullPath, text, p.depth+1, p.tCheck)
+		p.sources.add(path, fullPath, file.info)
+		text, err = t.preprocess(fullPath, file.text, p.depth+1, p.tCheck, p.sources)
 	}
 	if err != nil {
 		return 0, p.errorf(p.tagAt, "include %s: %w", path, err)
@@ -195,8 +194,13 @@ func (p *preprocessor) placeholder(w io.Writer, content string) (int, error) {
 // checkCall checks the tag content `content` with [parseCall]. A wrong call
 // of a builtin is an error with the template file and the line. A call of an
 // unknown function is not an error: it is kept as the problem of the
-// compilation (see [tagCheck]) and the tag stays a placeholder.
+// compilation (see [tagCheck]) and the tag stays a placeholder. A tag, which
+// is too complex (see [tooComplex]), works, but is logged as a warning.
 func (p *preprocessor) checkCall(content string) error {
+	if tooComplex(content) {
+		p.t.Logger.Warn(p.errorf(p.tagAt, "the tag is too complex: more than %d nested calls or dots; "+
+			"implement this as a function in Go", maxNesting))
+	}
 	_, err := parseCall(content)
 	switch {
 	case err == nil:
@@ -223,17 +227,14 @@ func (p *preprocessor) wrap(text string) (string, error) {
 	}
 	p.checkLimit("wrap in", p.wrapper)
 	t := p.t
-	fullPath, err := t.findFile(p.wrapper)
-	var wrapperText string
-	if err == nil {
-		wrapperText, err = t.LoadFile(fullPath)
-	}
+	fullPath, file, err := t.loadFile(p.wrapper)
 	if err != nil {
 		return "", p.errorf(p.wrapperAt, "wrapper %s: %w", p.wrapper, err)
 	}
+	p.sources.add(p.wrapper, fullPath, file.info)
 	wp := &preprocessor{t: t, fullPath: fullPath, depth: p.depth + 1,
-		tCheck: p.tCheck, isWrapper: true, content: text}
-	return wp.run(wrapperText)
+		tCheck: p.tCheck, sources: p.sources, isWrapper: true, content: text}
+	return wp.run(file.text)
 }
 
 // directive separates the trimmed content of a tag into the name of a

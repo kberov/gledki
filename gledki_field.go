@@ -2,7 +2,6 @@ package gledki
 
 import (
 	"go/ast"
-	"go/parser"
 	"io"
 	"reflect"
 	"strconv"
@@ -58,7 +57,7 @@ func parseField(content string) *field {
 	if !strings.Contains(content, ".") {
 		return nil
 	}
-	expr, err := parser.ParseExpr(content)
+	expr, err := parseExpr(content)
 	if err != nil {
 		return nil
 	}
@@ -109,7 +108,7 @@ func deepName(content string) (string, bool) {
 	if strings.Count(content, ".") < 2 {
 		return "", false
 	}
-	expr, err := parser.ParseExpr(content)
+	expr, err := parseExpr(content)
 	if err != nil {
 		return "", false
 	}

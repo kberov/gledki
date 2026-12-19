@@ -291,10 +291,11 @@ func execTo(tb testing.TB, tpls *Gledki, stash Stash) string {
 }
 
 // TestFieldsFromCompiledFile checks that a dotted name works also when the
-// compiled template is read from the compiled file. A compiled file of an
-// older version may have spaces around the dot: such a tag stays a
+// compiled template is read from the compiled file. A compiled text, as older
+// versions made it, may have spaces around the dot: such a tag stays a
 // placeholder, until the compiled file is deleted. A call with such an
-// argument works, because the calls are parsed again.
+// argument works, because the calls are parsed again. (A compiled file of an
+// older version has no header and is made again anyway.)
 func TestFieldsFromCompiledFile(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, page("${ user . FirstName }|${If(true, user . FirstName)}"))
@@ -305,9 +306,7 @@ func TestFieldsFromCompiledFile(t *testing.T) {
 		}
 	}
 	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
-	if err := os.WriteFile(compiledFile, []byte("[${user . FirstName}|${If(true, user . FirstName)}]"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeCompiled(t, newIn(t, root, tagsPair), "page", "[${user . FirstName}|${If(true, user . FirstName)}]")
 	if got := exec(); got != "[|Ana]" {
 		t.Fatalf("from an older compiled file: got %q", got)
 	}

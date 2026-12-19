@@ -43,6 +43,11 @@ func (t *Gledki) openRoot(dir string) (*os.Root, error) {
 // relative to the working folder. Without it the found full path of a
 // template would be relative too, and would be looked for again as a name
 // inside the roots.
+//
+// TODO: Discuss to make Roots, Ext and Tags of [Gledki] not exported, so that
+// nothing can change them after New. Then absRoot is not needed, New opens all
+// the roots, and the documentation does not have to ask that Roots stay the
+// same, while templates are executed.
 func absRoot(dir string) string {
 	if filepath.IsAbs(dir) {
 		return dir
@@ -74,6 +79,10 @@ func relIn(dir, path string) (string, bool) {
 // the mistake. An absolute path is looked for only in the deepest root, which
 // contains it (see [Gledki.deepestRoot]).
 //
+// In the code `path` is what a method is given, for example myhandler/view, and
+// `fullPath` is what findFile returns for it, the root with the path and the
+// extension: /app/tpls/myhandler/view.htm.
+//
 // The path is first checked by its letters, and only then opened in the
 // [os.Root] of the root. With the os.Root alone partials/a/../../../x would be
 // missing, when partials/a is missing, and the next root would be looked in
@@ -90,6 +99,16 @@ func (t *Gledki) findFile(path string) (string, error) {
 	if fullPath, ok := t.fullPaths.Load(path); ok {
 		return fullPath.(string), nil
 	}
+	fullPath, _, err := t.findInfo(path)
+	return fullPath, err
+}
+
+// findInfo does the work of [Gledki.findFile] and returns also the
+// [fs.FileInfo] of the found file, taken from the opened file. It does not take
+// the full path from [Gledki.fullPaths], because then it would have no
+// FileInfo: the time and the size of the template files are written into the
+// compiled file and checked, when it is read (see [sourceFile]).
+func (t *Gledki) findInfo(path string) (string, fs.FileInfo, error) {
 	requested := path
 	if !strings.HasSuffix(path, t.Ext) {
 		path += t.Ext
@@ -101,45 +120,50 @@ func (t *Gledki) findFile(path string) (string, error) {
 		// contains it.
 		dir, r, ok := t.deepestRoot(path)
 		if !ok {
-			return "", fmt.Errorf("template %s: %w", path, errOutsideRoots)
+			return "", nil, fmt.Errorf("template %s: %w", path, errOutsideRoots)
 		}
 		roots, rel = []string{dir}, r
 	} else if !filepath.IsLocal(path) {
-		return "", fmt.Errorf("template %s: %w", path, errOutsideRoots)
+		return "", nil, fmt.Errorf("template %s: %w", path, errOutsideRoots)
 	}
 	for _, dir := range roots {
 		dir = absRoot(dir)
-		found, err := t.statIn(dir, rel)
+		info, err := t.statIn(dir, rel)
 		if err != nil {
-			return "", fmt.Errorf("template %s: %w", path, err)
+			return "", nil, fmt.Errorf("template %s: %w", path, err)
 		}
-		if found {
+		if info != nil {
 			fullPath := filepath.Join(dir, rel)
 			if CacheTemplates {
 				t.fullPaths.Store(requested, fullPath)
 			}
-			return fullPath, nil
+			return fullPath, info, nil
 		}
 	}
-	return "", fmt.Errorf("template %s: %w", path, fs.ErrNotExist)
+	return "", nil, fmt.Errorf("template %s: %w", path, fs.ErrNotExist)
 }
 
-// statIn reports whether the file `rel` exists in the root folder `dir`. A
-// missing file is no error; a symbolic link, which goes out of the root, or
-// a file, which cannot be read, is.
-func (t *Gledki) statIn(dir, rel string) (bool, error) {
+// statIn returns the [fs.FileInfo] of the file `rel` in the root folder
+// `dir`, taken from the opened file, or nil, when the file is missing. A
+// missing file is no error; a symbolic link, which goes out of the root, or a
+// file, which cannot be read, is.
+func (t *Gledki) statIn(dir, rel string) (fs.FileInfo, error) {
 	r, err := t.openRoot(dir)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	f, err := r.Open(rel)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return true, f.Close()
+	info, err := f.Stat()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return info, err
 }
 
 // rootOf returns the [os.Root] of the root folder of the full path
