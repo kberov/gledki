@@ -1,9 +1,12 @@
 package gledki
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -159,4 +162,38 @@ func (t *Gledki) checkSources(fullPath string, info fs.FileInfo, sources []sourc
 		}
 	}
 	return nil
+}
+
+// rootsMark returns a short mark of the list of root folders `roots`: the
+// first 3 bytes of the SHA-256 of their absolute paths, as 6 hexadecimal
+// digits. The same roots in the same order have the same mark, in every
+// process; in another order they find other files, so they have another one.
+func rootsMark(roots []string) string {
+	full := make([]string, len(roots))
+	for i, root := range roots {
+		full[i] = filepath.Clean(absRoot(root))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(full, "\x00")))
+	return hex.EncodeToString(sum[:3])
+}
+
+// compiledName returns the name of the compiled file of the template file
+// `name` (a full path or a path relative to its root): page.htmc for page.htm,
+// when there is one root, and page.3f9a1c.htmc with the mark of the roots (see
+// [rootsMark]), when they are more.
+//
+// Why the mark: the compiled text depends on all the roots, because an
+// included file is looked for in all of them. Two sites with a common root and
+// their own menu.htm make different compiled texts from the same page.htm. With
+// one compiled file each would replace the file of the other, and could even
+// show it, when both menus have the same time and size.
+//
+// It is made each time a compiled file is read or written, and not once in
+// [New], because a root may be added to [Gledki.Roots] after New. A template,
+// which is in memory, does not need it.
+func (t *Gledki) compiledName(name string) string {
+	if len(t.Roots) < 2 {
+		return name + CompiledSuffix
+	}
+	return strings.TrimSuffix(name, t.Ext) + "." + rootsMark(t.Roots) + t.Ext + CompiledSuffix
 }

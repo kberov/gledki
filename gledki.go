@@ -165,7 +165,8 @@ The documentation uses these words for the different notions of a template:
     the first file with its path in the roots is another one, the compiled
     file is made again. A compiled file without a header (of an older
     version) is made again too. So nothing has to be deleted after a change
-    or an update.
+    or an update. When there is more than one root, the name has also a short
+    mark of the list of roots, for example `view.3f9a1c.htmc` (see Roots).
   - parsed template: the steps of a compiled text – its pieces and the tags
     between them, with the ready call (see Calls) or dotted name (see Dot
     notation) of each tag next to it. They are made once, so executing them
@@ -208,9 +209,27 @@ with the theme winter:
 	}
 
 For example.com without a theme:
-`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
-Gledki instance. With the reverse order the common template would always be
-taken. The folder of a site may contain its own theme, as above, but do not
+`[]string{"root/sites/example.com", "root/common"}`. With the reverse order
+the common template would always be taken.
+
+The search starts again from the first root for every `include`, `wrapper` and
+Exec, also in a template found in the last root. So a theme has only the
+templates it changes, for example only `menu.htm`: the common `page.htm`
+includes the menu of the theme. The last root has everything else.
+
+Each site has its own Gledki instance (see the example New (ManySites)). Keep
+them by the name of the site, which the program knows, and not by the Host of
+the request: a visitor can send any Host. Do not change Gledki.Roots, while
+templates are executed.
+
+The compiled text depends on the whole list of roots. So when there is more
+than one root, every list has its own compiled files, with a short mark of the
+list in the name: `page.3f9a1c.htmc` for слово.бг and `page.b07e42.htmc` for
+example.com, both next to the common `page.htm`. The same roots in the same
+order use the same file. When the folders are moved, the mark is another one
+and the old files are not used any more, so they can be deleted (`*.htmc`).
+
+The folder of a site may contain its own theme, as above, but do not
 give as a root a folder, which contains the folders of other sites (`root`
 before `root/common`): it would let a site reach the templates of the other
 sites, because their paths are inside that root.
@@ -961,16 +980,17 @@ be executed with [Gledki.Exec]. This means:
     The first one is logged as a warning with the template file and the line,
     and [Gledki.MustCompile] panics with it. As in v0.7.8 it is not an error:
     the compiled text from such a start delimiter on is written as it is.
-  - If [CacheTemplates] is true, the compiled template (the compiled text
-    and its parsed template) is kept in memory, in a private map attached to
-    *Gledki (the current instance), for subsequent use during the same run of
-    the application. The compiled text is also written to the compiled file
-    (the template file with [CompiledSuffix] attached to its extension, in
-    the same directory), after a header with the template files it was made
-    from (see compiled file in Terms). Compile returns the compiled text
-    without the header, after the compiled file is written. If the compiled
-    file cannot be written, a warning is logged and the compiled template is
-    used: the next run of the application only compiles it again.
+  - If [CacheTemplates] is true, the compiled template (the compiled text and
+    its parsed template) is kept in memory, in a private map attached to *Gledki
+    (the current instance), for subsequent use during the same run of the
+    application. The compiled text is also written to the compiled file (the
+    template file with [CompiledSuffix] attached to its extension, in the same
+    directory, and with a mark of the roots, when they are more than one), after
+    a header with the template files it was made from (see compiled file in
+    Terms). Compile returns the compiled text without the header, after the
+    compiled file is written. If the compiled file cannot be written, a warning
+    is logged and the compiled template is used: the next run of the application
+    only compiles it again.
   - If CacheTemplates is true, the next call (in the same run, from memory)
     or the next run of the application (from the compiled file) simply takes
     the compiled template. All the steps above are skipped, except that the
@@ -1026,12 +1046,22 @@ func (t *Gledki) MustCompile(path string) string {
 // The first thing it does is to look for the template by the name `path`,
 // which the program gives (see [namedCache]): when it was compiled before, it
 // is returned, and nothing else is done. builtinsRead is already set then.
-func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
+// Everything else is in [Gledki.compileFile], so that this function, which
+// runs in every execution, stays small: its place on the stack is made each
+// time, also when the template is in memory.
+func (t *Gledki) compile(path string) (*compiledTemplate, error) {
 	if CacheTemplates {
 		if compiledT, ok := t.byName.load(path); ok {
 			return compiledT, nil
 		}
 	}
+	return t.compileFile(path)
+}
+
+// compileFile does the work of [Gledki.compile] for a template, which is not
+// found by its name in memory: it takes it from the compiled file or compiles
+// it from the template files.
+func (t *Gledki) compileFile(path string) (compiledT *compiledTemplate, err error) {
 	if !builtinsRead.Load() {
 		builtinsRead.Store(true)
 	}
@@ -1073,7 +1103,7 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 		if err := t.storeCompiled(path, text, sources.list); err != nil {
 			// The page is still shown: a compiled file, which cannot be
 			// written, only makes the next process compile it again.
-			t.Logger.Warnf("compiled file %s: %v", path+CompiledSuffix, err)
+			t.Logger.Warnf("compiled file %s: %v", t.compiledName(path), err)
 		}
 		t.byName.store(name, compiledT)
 	}
@@ -1082,7 +1112,7 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 
 // loadCompiled returns the compiled template of the template file `fullPath`
 // with a nil error. It takes it from memory, if it is there. Otherwise it
-// reads the compiled file (fullPath + [CompiledSuffix]), checks with
+// reads the compiled file (see [Gledki.compiledName]), checks with
 // [Gledki.checkSources] that its template files are the same as when it was
 // written (`info` is the FileInfo of the template file, or nil), parses its
 // compiled text into a parsed template and keeps both in memory for the next
@@ -1101,16 +1131,16 @@ func (t *Gledki) loadCompiled(fullPath string, info fs.FileInfo) (*compiledTempl
 	if err != nil {
 		return nil, fmt.Errorf("compiled file: %w", err)
 	}
-	data, err := r.ReadFile(rel + CompiledSuffix)
+	data, err := r.ReadFile(t.compiledName(rel))
 	if err != nil {
 		return nil, fmt.Errorf("compiled file: %w", err)
 	}
 	sources, text, ok := parseHeader(t.Tags, string(data))
 	if !ok {
-		return nil, fmt.Errorf("compiled file %s: no header of version %d", fullPath+CompiledSuffix, compiledVersion)
+		return nil, fmt.Errorf("compiled file %s: no header of version %d", t.compiledName(fullPath), compiledVersion)
 	}
 	if err = t.checkSources(fullPath, info, sources); err != nil {
-		return nil, fmt.Errorf("compiled file %s: %w", fullPath+CompiledSuffix, err)
+		return nil, fmt.Errorf("compiled file %s: %w", t.compiledName(fullPath), err)
 	}
 	compiledT := t.parse(text)
 	if compiledT.unclosed {
@@ -1118,12 +1148,12 @@ func (t *Gledki) loadCompiled(fullPath string, info fs.FileInfo) (*compiledTempl
 		// file with the start delimiter without an end delimiter is reported.
 		return nil, fmt.Errorf(
 			"compiled file %s: start delimiter %q without end delimiter",
-			fullPath+CompiledSuffix, t.Tags[0])
+			t.compiledName(fullPath), t.Tags[0])
 	}
 	if compiledT.callErr != nil {
 		// Compile it again from the template files, so that the wrong call
 		// is reported with the template file and the line.
-		return nil, fmt.Errorf("compiled file %s: %w", fullPath+CompiledSuffix, compiledT.callErr)
+		return nil, fmt.Errorf("compiled file %s: %w", t.compiledName(fullPath), compiledT.callErr)
 	}
 	t.compiled.store(fullPath, compiledT)
 	return compiledT, nil
@@ -1131,7 +1161,7 @@ func (t *Gledki) loadCompiled(fullPath string, info fs.FileInfo) (*compiledTempl
 
 // storeCompiled writes the header with the template files `sources` and the
 // compiled text `text` to the compiled file of the template file `fullPath`
-// (fullPath + [CompiledSuffix]). It returns an error, if the compiled file
+// (see [Gledki.compiledName]). It returns an error, if the compiled file
 // cannot be written, also when it would be outside the [Gledki.Roots].
 //
 // The file is replaced at once (atomically): the content is first written to a new
@@ -1157,7 +1187,9 @@ func (t *Gledki) storeCompiled(fullPath, text string, sources []sourceFile) erro
 	if err != nil {
 		return err
 	}
-	pattern := strings.TrimSuffix(filepath.Base(rel), t.Ext) + ".*" + t.Ext + CompiledSuffix
+	name := t.compiledName(rel)
+	ext := t.Ext + CompiledSuffix
+	pattern := strings.TrimSuffix(filepath.Base(name), ext) + ".*" + ext
 	tmp, tmpRel, err := createTemp(r, filepath.Dir(rel), pattern)
 	if err != nil {
 		return err
@@ -1167,7 +1199,7 @@ func (t *Gledki) storeCompiled(fullPath, text string, sources []sourceFile) erro
 		err = closeErr
 	}
 	if err == nil {
-		err = r.Rename(tmpRel, rel+CompiledSuffix)
+		err = r.Rename(tmpRel, name)
 	}
 	if err != nil {
 		_ = r.Remove(tmpRel)

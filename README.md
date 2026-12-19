@@ -234,7 +234,8 @@ The documentation uses these words for the different notions of a template:
     the first file with its path in the roots is another one, the compiled
     file is made again. A compiled file without a header (of an older
     version) is made again too. So nothing has to be deleted after a change
-    or an update.
+    or an update. When there is more than one root, the name has also a short
+    mark of the list of roots, for example `view.3f9a1c.htmc` (see Roots).
   - parsed template: the steps of a compiled text – its pieces and the tags
     between them, with the ready call (see Calls) or dotted name (see Dot
     notation) of each tag next to it. They are made once, so executing them
@@ -277,9 +278,27 @@ with the theme winter:
 	}
 
 For example.com without a theme:
-`[]string{"root/sites/example.com", "root/common"}`. Each site has its own
-Gledki instance. With the reverse order the common template would always be
-taken. The folder of a site may contain its own theme, as above, but do not
+`[]string{"root/sites/example.com", "root/common"}`. With the reverse order
+the common template would always be taken.
+
+The search starts again from the first root for every `include`, `wrapper` and
+Exec, also in a template found in the last root. So a theme has only the
+templates it changes, for example only `menu.htm`: the common `page.htm`
+includes the menu of the theme. The last root has everything else.
+
+Each site has its own Gledki instance (see the example New (ManySites)). Keep
+them by the name of the site, which the program knows, and not by the Host of
+the request: a visitor can send any Host. Do not change Gledki.Roots, while
+templates are executed.
+
+The compiled text depends on the whole list of roots. So when there is more
+than one root, every list has its own compiled files, with a short mark of the
+list in the name: `page.3f9a1c.htmc` for слово.бг and `page.b07e42.htmc` for
+example.com, both next to the common `page.htm`. The same roots in the same
+order use the same file. When the folders are moved, the mark is another one
+and the old files are not used any more, so they can be deleted (`*.htmc`).
+
+The folder of a site may contain its own theme, as above, but do not
 give as a root a folder, which contains the folders of other sites (`root`
 before `root/common`): it would let a site reach the templates of the other
 sites, because their paths are inside that root.
@@ -1380,6 +1399,69 @@ Output:
 
 ```text
 <ol><li>1. Go</li><li>2. C</li></ol>
+```
+
+### New (ManySites)
+
+One program serves many sites. Every site has its own theme with only the
+templates it changes; the rest are taken from the common root.
+
+```go
+package gledki_test
+
+import (
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/kberov/gledki"
+)
+
+// site returns a function, which makes the Gledki of a site with these roots,
+// when it is called for the first time, and returns the same one after that.
+// It can be called by many goroutines at the same time. So a program, run as
+// CGI, makes only the Gledki of the requested site.
+func site(roots ...string) func() (*gledki.Gledki, error) {
+	return sync.OnceValues(func() (*gledki.Gledki, error) {
+		return gledki.New(roots, ".htm", [2]string{"${", "}"}, false)
+	})
+}
+
+// One program serves many sites. Every site has its own theme with only the
+// templates it changes; the rest are taken from the common root.
+func ExampleNew_manySites() {
+	const dir = "testdata/tpls/examples/sites/"
+	// The map is only read after this, so it needs no lock.
+	sites := map[string]func() (*gledki.Gledki, error){
+		"слово.бг":    site(dir+"winter", dir+"common"),
+		"example.com": site(dir+"summer", dir+"common"),
+	}
+	for _, domain := range []string{"слово.бг", "example.com"} {
+		site, ok := sites[domain]
+		if !ok {
+			fmt.Printf("unknown domain %q\n", domain)
+			continue
+		}
+		g, err := site()
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		if _, err = g.Exec(os.Stdout, "page", gledki.Stash{"domain": domain}); err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println()
+	}
+}
+```
+
+Output:
+
+```text
+<h1>слово.бг</h1>
+the winter menu
+<h1>example.com</h1>
+the common menu
 ```
 
 ### Package (TagFuncs)

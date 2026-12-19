@@ -257,8 +257,10 @@ func examplesMarkdown(dir string) (string, error) {
 }
 
 // exampleMarkdown returns one example as Markdown. The code is the body of the
-// function, without its braces, one tab of indentation and the comment with
-// the output, which is shown apart.
+// function, without its braces and one tab of indentation (see [unwrapBody]).
+// When the example is a whole file (a file with one example and its own types
+// and functions, see [doc.Example]), the code is the file as it is. The
+// comment with the output is removed from both, because it is shown apart.
 func exampleMarkdown(fset *token.FileSet, ex *doc.Example) (string, error) {
 	var code bytes.Buffer
 	comments := slices.DeleteFunc(slices.Clone(ex.Comments), isOutput)
@@ -267,6 +269,28 @@ func exampleMarkdown(fset *token.FileSet, ex *doc.Example) (string, error) {
 		return "", err
 	}
 	body := strings.TrimSpace(code.String())
+	if _, whole := ex.Code.(*ast.File); whole {
+		// The removed comment with the output leaves an empty line before the
+		// end of the function, wherever it is in the file.
+		body = strings.TrimSuffix(strings.ReplaceAll(body+"\n", "\n\n}\n", "\n}\n"), "\n")
+	} else {
+		body = unwrapBody(body)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "### %s\n\n", exampleHeading(ex.Name))
+	if ex.Doc != "" {
+		fmt.Fprintf(&b, "%s\n\n", strings.TrimSpace(ex.Doc))
+	}
+	fmt.Fprintf(&b, "```go\n%s\n```\n", body)
+	if ex.Output != "" {
+		fmt.Fprintf(&b, "\nOutput:\n\n```text\n%s\n```\n", strings.TrimRight(ex.Output, "\n"))
+	}
+	return b.String(), nil
+}
+
+// unwrapBody returns the body of a function `body` without its braces and one
+// tab of indentation.
+func unwrapBody(body string) string {
 	body = strings.TrimSuffix(strings.TrimPrefix(body, "{"), "}")
 	body = strings.Trim(body, "\n")
 	inRaw := rawStringLines(body)
@@ -277,16 +301,7 @@ func exampleMarkdown(fset *token.FileSet, ex *doc.Example) (string, error) {
 		}
 		lines = append(lines, line)
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "### %s\n\n", exampleHeading(ex.Name))
-	if ex.Doc != "" {
-		fmt.Fprintf(&b, "%s\n\n", strings.TrimSpace(ex.Doc))
-	}
-	fmt.Fprintf(&b, "```go\n%s\n```\n", strings.Join(lines, "\n"))
-	if ex.Output != "" {
-		fmt.Fprintf(&b, "\nOutput:\n\n```text\n%s\n```\n", strings.TrimRight(ex.Output, "\n"))
-	}
-	return b.String(), nil
+	return strings.Join(lines, "\n")
 }
 
 // rawStringLines tells which lines of the Go code `src` begin inside a raw

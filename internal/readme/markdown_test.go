@@ -56,7 +56,10 @@ func TestExamplesMarkdown(t *testing.T) {
 	want := "### Run\n\n```go\ndemo.Run()\nfmt.Println(\"ran\")\n```\n\nOutput:\n\n```text\nran\n```\n\n" +
 		"### Package (More)\n\nMore shows more.\n\n```go\nfmt.Println(\"more\")\n```\n\nOutput:\n\n```text\nmore\n```\n\n" +
 		"### Run (Quick)\n\n```go\nfmt.Println(\"quick\")\n```\n\nOutput:\n\n```text\nquick\n```\n\n" +
-		"### Run (Raw)\n\n```go\nfmt.Print(`a\n\tb\n`)\n```\n"
+		"### Run (Raw)\n\n```go\nfmt.Print(`a\n\tb\n`)\n```\n\n" +
+		"### Run (Whole)\n\n```go\npackage demo_test\n\nimport \"fmt\"\n\n" +
+		"// say has a name to greet.\ntype say struct {\n\tname string\n}\n\n" +
+		"func ExampleRun_whole() {\n\tfmt.Println(say{name: \"whole\"}.name)\n}\n```\n\nOutput:\n\n```text\nwhole\n```\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}

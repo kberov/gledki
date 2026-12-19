@@ -43,6 +43,11 @@ func (t *Gledki) openRoot(dir string) (*os.Root, error) {
 // relative to the working folder. Without it the found full path of a
 // template would be relative too, and would be looked for again as a name
 // inside the roots.
+//
+// TODO: Discuss to make Roots, Ext and Tags of [Gledki] not exported, so that
+// nothing can change them after New. Then absRoot is not needed, New opens all
+// the roots and makes [rootsMark] only once, and the documentation does not
+// have to ask that Roots stay the same, while templates are executed.
 func absRoot(dir string) string {
 	if filepath.IsAbs(dir) {
 		return dir

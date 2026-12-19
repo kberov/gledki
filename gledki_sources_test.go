@@ -169,10 +169,11 @@ func TestStale(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(dir, "a"), 0o750); err != nil {
 				t.Fatal(err)
 			}
-			if got := execute(t, newWithRoots(t, dir, "a", "b"), "page", Stash{}); got != "LPAS" {
+			first := newWithRoots(t, dir, "a", "b")
+			if got := execute(t, first, "page", Stash{}); got != "LPAS" {
 				t.Fatalf("first: got %q", got)
 			}
-			compiled := filepath.Join(dir, "b/page.htm"+CompiledSuffix)
+			compiled := first.compiledName(filepath.Join(dir, "b/page.htm"))
 			before, err := os.Stat(compiled)
 			if err != nil {
 				t.Fatal(err)
@@ -381,5 +382,98 @@ func TestChangedAfterLoad(t *testing.T) {
 				t.Errorf("new process: got %q, want %q", got, "NEW")
 			}
 		})
+	}
+}
+
+// sitesMenus are the template files of TestCompiledPerRoots: a common page and
+// the own menu of each of two sites.
+var sitesMenus = map[string]string{
+	"common/page.htm":            "${include menu}",
+	"sites/слово.бг/menu.htm":    "SLOVO",
+	"sites/example.com/menu.htm": "EXAMPLE",
+}
+
+// perRootsCase is the lists of roots of the two sites.
+type perRootsCase struct {
+	name  string
+	roots [2][]string
+}
+
+var perRootsCases = []perRootsCase{
+	{name: "common last root", roots: [2][]string{
+		{"sites/слово.бг", "common"}, {"sites/example.com", "common"}}},
+	{name: "common first root", roots: [2][]string{
+		{"common", "sites/слово.бг"}, {"common", "sites/example.com"}}},
+}
+
+// TestCompiledPerRoots checks that two sites with a common root do not take or
+// replace the compiled file of each other, also in the next processes.
+func TestCompiledPerRoots(t *testing.T) {
+	want := [2]string{"SLOVO", "EXAMPLE"}
+	for _, c := range perRootsCases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := makeTree(t, sitesMenus, nil)
+			pattern := filepath.Join(dir, "common", "*"+filesExt+CompiledSuffix)
+			var before []os.FileInfo
+			for process := range 3 {
+				for i, roots := range c.roots {
+					if got := execute(t, newWithRoots(t, dir, roots...), "page", Stash{}); got != want[i] {
+						t.Errorf("process %d: got %q, want %q", process, got, want[i])
+					}
+				}
+				after := statAll(t, pattern)
+				if len(after) != 2 {
+					t.Fatalf("process %d: got %d compiled files, want 2", process, len(after))
+				}
+				for i := range before {
+					if !os.SameFile(before[i], after[i]) {
+						t.Errorf("process %d: %s was written again", process, after[i].Name())
+					}
+				}
+				before = after
+			}
+		})
+	}
+}
+
+// statAll returns the FileInfo of the files, which match `pattern`, sorted by
+// name.
+func statAll(tb testing.TB, pattern string) []os.FileInfo {
+	tb.Helper()
+	names, err := filepath.Glob(pattern)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	infos := make([]os.FileInfo, len(names))
+	for i, name := range names {
+		if infos[i], err = os.Stat(name); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	return infos
+}
+
+// TestCompiledSameRoots checks that the same roots in the same order use one
+// compiled file, and in another order – another one.
+func TestCompiledSameRoots(t *testing.T) {
+	dir := makeTree(t, map[string]string{"a/page.htm": "A", "b/x.htm": "X"}, nil)
+	pattern := filepath.Join(dir, "a", "*"+CompiledSuffix)
+	for i, roots := range [][]string{{"a", "b"}, {"a", "b"}, {"b", "a"}} {
+		execute(t, newWithRoots(t, dir, roots...), "page", Stash{})
+		if got, want := len(statAll(t, pattern)), 1+i/2; got != want {
+			t.Errorf("after %v: got %d compiled files, want %d", roots, got, want)
+		}
+	}
+}
+
+// TestCompiledNameOneRoot checks that with one root the name of the compiled
+// file is only the name of the template file with CompiledSuffix.
+func TestCompiledNameOneRoot(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"page.htm": "P"})
+	execute(t, newIn(t, root, tagsPair), "page", Stash{})
+	infos := statAll(t, filepath.Join(root, "*"+CompiledSuffix))
+	if len(infos) != 1 || infos[0].Name() != "page.htm"+CompiledSuffix {
+		t.Errorf("got %v", infos)
 	}
 }

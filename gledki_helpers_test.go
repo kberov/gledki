@@ -105,7 +105,7 @@ func writeCompiled(tb testing.TB, gld *Gledki, path, text string) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err = os.WriteFile(fullPath+CompiledSuffix, []byte(header+text), 0o600); err != nil {
+	if err = os.WriteFile(gld.compiledName(fullPath), []byte(header+text), 0o600); err != nil {
 		tb.Fatal(err)
 	}
 }
