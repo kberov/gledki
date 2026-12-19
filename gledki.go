@@ -1179,8 +1179,11 @@ func (t *Gledki) storeCompiled(fullPath, text string, sources []sourceFile) erro
 	dir, name := filepath.Split(rel)
 	if dir != "" {
 		// The template file may be in a folder, which the first root does not
-		// have.
-		if err = r.MkdirAll(filepath.Clean(dir), 0o750); err != nil {
+		// have. It is made open for the other users of the system: the program
+		// may be run by another one the next time, and a folder, which it
+		// cannot open, is an error, also when the template file is in the next
+		// root. os.Root needs also the right to read the folder.
+		if err = r.MkdirAll(filepath.Clean(dir), 0o755); err != nil {
 			return err
 		}
 	}

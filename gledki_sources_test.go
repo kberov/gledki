@@ -583,3 +583,26 @@ func TestNestedRoots(t *testing.T) {
 		})
 	}
 }
+
+// TestMadeFolder checks that a folder, made in the first root, is open for the
+// other users of the system, as far as the umask allows it: when it is closed
+// for them, a template file, which is only in the next root, is an error.
+func TestMadeFolder(t *testing.T) {
+	dir := makeSites(t)
+	execute(t, newWithRoots(t, dir, "sites/слово.бг", "common"), "partials/form", Stash{})
+	made, err := os.Stat(filepath.Join(dir, "sites/слово.бг/partials"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := filepath.Join(dir, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.Mode() != want.Mode() {
+		t.Errorf("got %v, want %v", made.Mode(), want.Mode())
+	}
+}
