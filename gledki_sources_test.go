@@ -31,16 +31,16 @@ func at(s string) time.Time {
 
 var headerCases = []headerCase{
 	{name: "one source", tags: tagsPair,
-		sources: []sourceFile{{at("2026-12-17T12:55:03.123456789Z"), 112, "page.htm"}}},
+		sources: []sourceFile{{at("2026-12-17T12:55:03.123456789Z"), 112, "page", "page.htm"}}},
 	{name: "three sources", tags: tagsPair, sources: []sourceFile{
-		{at("2026-12-17T12:55:03.123456789Z"), 112, "invoices_invoice.htm"},
-		{at("2026-12-10T08:11:40.5Z"), 2210, "layouts/default.htm"},
-		{at("2026-12-16T19:02:11.25Z"), 9120, "partials/invoices_new.htm"},
+		{at("2026-12-17T12:55:03.123456789Z"), 112, "invoices_invoice", "invoices_invoice.htm"},
+		{at("2026-12-10T08:11:40.5Z"), 2210, "layouts/default", "../common/layouts/default.htm"},
+		{at("2026-12-16T19:02:11.25Z"), 9120, "partials/invoices_new", "partials/invoices_new.htm"},
 	}},
 	{name: "path with spaces", tags: tagsPair,
-		sources: []sourceFile{{at("2026-12-17T12:55:03Z"), 7, "partials/my menu.htm"}}},
+		sources: []sourceFile{{at("2026-12-17T12:55:03Z"), 7, "partials/my menu", "partials/my menu.htm"}}},
 	{name: "other tags", tags: [2]string{"{{", "}}"},
-		sources: []sourceFile{{at("2026-12-17T12:55:03Z"), 7, "page.htm"}}},
+		sources: []sourceFile{{at("2026-12-17T12:55:03Z"), 7, "page", "page.htm"}}},
 }
 
 // TestHeader writes the sources of each case into a header, reads them back
@@ -58,14 +58,14 @@ func TestHeader(t *testing.T) {
 			}
 			for i, s := range sources {
 				w := c.sources[i]
-				if !s.modTime.Equal(w.modTime) || s.size != w.size || s.path != w.path {
+				if !s.modTime.Equal(w.modTime) || s.size != w.size || s.name != w.name || s.path != w.path {
 					t.Errorf("source %d: got %v, want %v", i, s, w)
 				}
 			}
 		})
 	}
 	header, _ := formatHeader(tagsPair, headerCases[0].sources)
-	if want := "${# gledki 1\n2026-12-17T12:55:03.123456789Z 112 page.htm\n}\n"; header != want {
+	if want := "${# gledki 1\n2026-12-17T12:55:03.123456789Z 112 page: page.htm\n}\n"; header != want {
 		t.Errorf("got %q, want %q", header, want)
 	}
 }
@@ -78,10 +78,11 @@ type brokenCase struct {
 var brokenCases = []brokenCase{
 	{name: "no header", data: "<p>x</p>"},
 	{name: "other version", data: "${# gledki 2\n}\nx"},
-	{name: "bad time", data: "${# gledki 1\nyesterday 1 a.htm\n}\nx"},
-	{name: "bad size", data: "${# gledki 1\n2026-12-17T12:55:03Z big a.htm\n}\nx"},
-	{name: "no end", data: "${# gledki 1\n2026-12-17T12:55:03Z 1 a.htm"},
+	{name: "bad time", data: "${# gledki 1\nyesterday 1 a: a.htm\n}\nx"},
+	{name: "bad size", data: "${# gledki 1\n2026-12-17T12:55:03Z big a: a.htm\n}\nx"},
+	{name: "no end", data: "${# gledki 1\n2026-12-17T12:55:03Z 1 a: a.htm"},
 	{name: "no path", data: "${# gledki 1\n2026-12-17T12:55:03Z 1\n}\nx"},
+	{name: "no name", data: "${# gledki 1\n2026-12-17T12:55:03Z 1 a.htm\n}\nx"},
 }
 
 // TestBrokenHeader checks that a header, which is missing, of another version
@@ -96,12 +97,12 @@ func TestBrokenHeader(t *testing.T) {
 	}
 }
 
-// TestHeaderRefusesPath checks that a path, which would break the header, is
-// not written.
-func TestHeaderRefusesPath(t *testing.T) {
-	for _, path := range []string{"a\nb.htm", "a}b.htm"} {
-		if _, err := formatHeader(tagsPair, []sourceFile{{at("2026-12-17T12:55:03Z"), 1, path}}); err == nil {
-			t.Errorf("%q: no error", path)
+// TestHeaderRefusesFile checks that a name or a path, which would break the
+// header, is not written.
+func TestHeaderRefusesFile(t *testing.T) {
+	for _, file := range [][2]string{{"a\nb", "x"}, {"a}b", "x"}, {"a: b", "x"}, {"a", "a\nb.htm"}, {"a", "a}b.htm"}} {
+		if _, err := formatHeader(tagsPair, []sourceFile{{at("2026-12-17T12:55:03Z"), 1, file[0], file[1]}}); err == nil {
+			t.Errorf("%q: no error", file)
 		}
 	}
 }
@@ -230,7 +231,7 @@ var oldCompiledCases = []oldCompiledCase{
 	{name: "other version", tags: tagsPair, data: func(sourceFile) string { return "${# gledki 2\n}\nOLD" }},
 	{name: "broken header", tags: tagsPair, data: func(sourceFile) string { return "${# gledki 1\nbroken\n}\nOLD" }},
 	{name: "source out of the roots", tags: tagsPair, data: func(page sourceFile) string {
-		h, _ := formatHeader(tagsPair, []sourceFile{page, {page.modTime, page.size, "../x.htm"}})
+		h, _ := formatHeader(tagsPair, []sourceFile{page, {page.modTime, page.size, "../x", "../x.htm"}})
 		return h + "OLD"
 	}},
 	{name: "other tags", tags: [2]string{"{{", "}}"}, data: func(page sourceFile) string {
@@ -251,7 +252,7 @@ func TestOldCompiled(t *testing.T) {
 				t.Fatal(err)
 			}
 			compiled := filepath.Join(root, "page.htm"+CompiledSuffix)
-			data := c.data(sourceFile{info.ModTime(), info.Size(), "page.htm"})
+			data := c.data(sourceFile{info.ModTime(), info.Size(), "page", "page.htm"})
 			if err := os.WriteFile(compiled, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -529,5 +530,56 @@ func TestMovedRoots(t *testing.T) {
 	const name = "sites/слово.бг/page.htmc"
 	if after := compiledIn(t, moved); before[name] == nil || !os.SameFile(before[name], after[name]) {
 		t.Errorf("%s was not used: %v, %v", name, before, after)
+	}
+}
+
+// nestedRootsCase is a compiled file, made with the roots `before`, and a new
+// process with the roots `after`, in which the included name is another file.
+// A root is inside another one, so the old file is still in the roots, with
+// another name.
+type nestedRootsCase struct {
+	name          string
+	files         map[string]string
+	before, after []string
+	added         string // a file made between the two processes, or ""
+}
+
+var nestedRootsCases = []nestedRootsCase{
+	{name: "another theme inside the first root",
+		files: map[string]string{
+			"common/page.htm": "${include menu}", "own/winter/menu.htm": "OLD", "own/summer/menu.htm": "NEW"},
+		before: []string{"own", "own/winter", "common"}, after: []string{"own", "own/summer", "common"}},
+	{name: "two sites with the same first root",
+		files: map[string]string{
+			"theme/page.htm": "${include menu}", "site/shared/menu.htm": "OLD", "site/menu.htm": "NEW"},
+		before: []string{"theme", "site/shared", "site"}, after: []string{"theme", "site"}},
+	{name: "new file in an earlier root", added: "theme/site/menu.htm",
+		files:  map[string]string{"theme/page.htm": "${include site/menu}", "root/site/menu.htm": "OLD"},
+		before: []string{"theme", "root/site", "root"}, after: []string{"theme", "root/site", "root"}},
+	{name: "another wrapper",
+		files: map[string]string{
+			"common/page.htm": "${wrapper menu}", "own/winter/menu.htm": "OLD${content}", "own/summer/menu.htm": "NEW${content}"},
+		before: []string{"own", "own/winter", "common"}, after: []string{"own", "own/summer", "common"}},
+}
+
+// TestNestedRoots checks that a compiled file is made again, when an included
+// name is now another file, also when the old file is still in the roots.
+func TestNestedRoots(t *testing.T) {
+	for _, c := range nestedRootsCases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := makeTree(t, c.files, nil)
+			if got := execute(t, newWithRoots(t, dir, c.before...), "page", Stash{}); got != "OLD" {
+				t.Fatalf("before: got %q", got)
+			}
+			if c.added != "" {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, c.added)), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				rewrite(t, dir, c.added, "NEW", later)
+			}
+			if got := execute(t, newWithRoots(t, dir, c.after...), "page", Stash{}); got != "NEW" {
+				t.Errorf("after: got %q, want %q", got, "NEW")
+			}
+		})
 	}
 }

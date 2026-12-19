@@ -212,38 +212,22 @@ Basic:
 The documentation uses these words for the different notions of a template:
 
   - template file: a file on disk under one of the [Gledki.Roots], for
-    example `tpls/myhandler/view.htm`. `path` is the path, passed to a
-    method, for example `myhandler/view`; `fullPath` is the full path of the
-    template file, for example `tpls/myhandler/view.htm` (root `tpls`,
-    [Gledki.Ext] `.htm`), found by walking the [Gledki.Roots] in their order,
-    only inside them (see Roots). The first found template file is used, so a
-    root before another one can have its own files with the same names, which
-    is convenient for themes, multi-domain sites and so on.
-  - template text: the content of a template file, as it is read from disk.
-  - compiled text: the text, produced from a template text after applying the
-    directives `wrapper` and `include`, with the comments `${# …}` removed and
-    the spaces around the content of every tag trimmed. The directives are
-    already replaced in it; only the placeholders for the values in the [Stash]
-    are left. [Gledki.Compile] returns it.
-  - compiled file: the file with the name of the template file and
-    [CompiledSuffix] (for example `view.htmc`). It is in the first of the
-    [Gledki.Roots], in the same folder as the template file in its own root;
-    so with one root it is next to the template file. It starts with a header,
-    a comment, which lists the template files it was made from (the template
-    file, its wrapper and the included files), each with its modification
-    time, its size and its path from the folder of the compiled file, for
-    example `../common/view.htm`; the compiled text follows. When one
-    of these files is different (another time or size, or it is missing), or
-    the first file with its path in the roots is another one, the compiled
-    file is made again. A compiled file without a header (of an older
-    version) is made again too. So nothing has to be deleted after a change
-    or an update.
-  - parsed template: the steps of a compiled text – its pieces and the tags
-    between them, with the ready call (see Calls) or dotted name (see Dot
-    notation) of each tag next to it. They are made once, so executing them
-    only writes the output.
-  - compiled template: the compiled text together with its parsed template,
-    kept in memory. It only exists during runtime (for now).
+    example `tpls/myhandler/view.htm`. The methods take its `path` without the
+    root and the extension: `myhandler/view`. The first file, found in the
+    roots, is used (see Roots).
+  - template text: the content of a template file.
+  - compiled text: the template text with the directives `wrapper` and
+    `include` replaced by the texts of their files, and without comments. Only
+    the placeholders are left in it. [Gledki.Compile] returns it.
+  - compiled file: the file with the compiled text, for example `view.htmc`
+    (see [CompiledSuffix]). It is in the first of the [Gledki.Roots], in the
+    same folder as the template file in its own root. It is made again, when
+    one of the template files it was made from is changed, so it never has to
+    be deleted.
+  - parsed template: the compiled text, cut once into pieces of text and tags,
+    so that executing it only writes the output.
+  - compiled template: the compiled text and its parsed template, kept in
+    memory.
 
 ## Roots
 
@@ -851,14 +835,14 @@ stavki does. This is how Gledki started to evolve.
 [stavki.IfElse]: https://pkg.go.dev/github.com/kberov/gledki/stavki#IfElse
 [stavki.Unless]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Unless
 [stavki.Set]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Set
-[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
-[Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
 [filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
+[Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
+[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [https://kro.run]: https://kro.run
 [stavki.DeepLimit]: https://pkg.go.dev/github.com/kberov/gledki/stavki#DeepLimit
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0

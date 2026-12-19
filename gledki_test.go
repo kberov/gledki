@@ -576,7 +576,7 @@ func TestStoreCompiledReplacesAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := []sourceFile{{modTime: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), size: 15, path: "card" + filesExt}}
+	sources := []sourceFile{{modTime: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), size: 15, name: "card", path: "card" + filesExt}}
 	if err = tpls.storeCompiled(fullPath, "<p>${title}</p>", sources); err != nil {
 		t.Fatal(err)
 	}

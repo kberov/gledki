@@ -79,6 +79,10 @@ func relIn(dir, path string) (string, bool) {
 // the mistake. An absolute path is looked for only in the deepest root, which
 // contains it (see [Gledki.deepestRoot]).
 //
+// In the code `path` is what a method is given, for example myhandler/view, and
+// `fullPath` is what findFile returns for it, the root with the path and the
+// extension: /app/tpls/myhandler/view.htm.
+//
 // The path is first checked by its letters, and only then opened in the
 // [os.Root] of the root. With the os.Root alone partials/a/../../../x would be
 // missing, when partials/a is missing, and the next root would be looked in

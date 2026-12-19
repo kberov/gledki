@@ -18,14 +18,19 @@ import (
 const compiledVersion = 1
 
 // sourceFile is a template file, from which a compiled text was made: when it
-// was changed, how big it is and its path relative to the folder of the
-// compiled file. A compiled file keeps its source files in its header, so that
-// it can be made again, when one of them is different.
+// was changed, how big it is, the name, with which it was looked for (the
+// argument of `include` or `wrapper`), and the path of the found file, relative
+// to the folder of the compiled file. A compiled file keeps its source files in
+// its header, so that it can be made again, when one of them is different.
 type sourceFile struct {
 	modTime time.Time
 	size    int64
+	name    string
 	path    string
 }
+
+// nameEnd is between the name and the path of a [sourceFile] in the header.
+const nameEnd = ": "
 
 // headerStart returns how the header of a compiled file starts with the
 // delimiters `tags`: it is a comment, as in the templates.
@@ -37,27 +42,36 @@ func headerStart(tags [2]string) string {
 // `sources`, written with the delimiters `tags`:
 //
 //	${# gledki 1
-//	2026-12-17T12:55:03.123456789Z 112 invoices_invoice.htm
-//	2026-12-10T08:11:40.5Z 2210 ../common/layouts/default.htm
+//	2026-12-17T12:55:03.123456789Z 112 invoice: invoice.htm
+//	2026-12-10T08:11:40.5Z 2210 layouts/default: ../common/layouts/default.htm
 //	}
 //
-// Each line has the time of the last change (UTC), the size in bytes and the
-// path. The path is the last, so that it can have spaces. A path with a new
-// line or with the end delimiter would break the header and is an error.
+// It lists the template files, from which the compiled file was made: the
+// template file itself, its wrapper and the included files. Each line has the
+// time of the last change (UTC), the size in bytes, the name in the template
+// and the path from the folder of the compiled file. When one of them is
+// different now, or the file is missing, the compiled file is made again (see
+// [Gledki.checkSources]). So is a compiled file without a header, made by an
+// older version.
+//
+// The name and the path are the last, so that they can have spaces. A name with
+// ": " and a name or a path with a new line or with the end delimiter would
+// break the header and are an error.
 func formatHeader(tags [2]string, sources []sourceFile) (string, error) {
 	var b strings.Builder
 	b.WriteString(headerStart(tags))
 	b.WriteString(strconv.Itoa(compiledVersion))
 	b.WriteByte('\n')
 	for _, s := range sources {
-		if strings.Contains(s.path, "\n") || strings.Contains(s.path, tags[1]) {
-			return "", fmt.Errorf("template %q: a path with a new line or %q cannot be written", s.path, tags[1])
+		file := s.name + nameEnd + s.path
+		if strings.Contains(s.name, nameEnd) || strings.Contains(file, "\n") || strings.Contains(file, tags[1]) {
+			return "", fmt.Errorf("template %q: a name with %q, a new line or %q cannot be written", file, nameEnd, tags[1])
 		}
 		b.WriteString(s.modTime.UTC().Format(time.RFC3339Nano))
 		b.WriteByte(' ')
 		b.WriteString(strconv.FormatInt(s.size, 10))
 		b.WriteByte(' ')
-		b.WriteString(s.path)
+		b.WriteString(file)
 		b.WriteByte('\n')
 	}
 	b.WriteString(tags[1])
@@ -90,7 +104,11 @@ func parseHeader(tags [2]string, data string) (sources []sourceFile, text string
 			continue
 		}
 		fields := strings.SplitN(line, " ", 3)
-		if len(fields) != 3 || fields[2] == "" {
+		if len(fields) != 3 {
+			return nil, "", false
+		}
+		name, path, found := strings.Cut(fields[2], nameEnd)
+		if !found || path == "" {
 			return nil, "", false
 		}
 		modTime, err := time.Parse(time.RFC3339Nano, fields[0])
@@ -101,7 +119,7 @@ func parseHeader(tags [2]string, data string) (sources []sourceFile, text string
 		if err != nil || size < 0 {
 			return nil, "", false
 		}
-		sources = append(sources, sourceFile{modTime: modTime, size: size, path: fields[2]})
+		sources = append(sources, sourceFile{modTime: modTime, size: size, name: name, path: path})
 	}
 	return sources, text, true
 }
@@ -114,21 +132,22 @@ type sourceList struct {
 	list []sourceFile
 }
 
-// add keeps the template file `fullPath` with its FileInfo `info`, if it is not
-// kept yet. Its path is relative to the folder of the compiled file, for example
-// ../common/page.htm, so that a person can follow it from there, and it stays
-// right, when the folder with all the roots is moved.
-func (s *sourceList) add(fullPath string, info fs.FileInfo) {
+// add keeps the template file `fullPath`, found with the name `name`, with its
+// FileInfo `info`, if this name is not kept yet. Its path is relative to the
+// folder of the compiled file, for example ../common/page.htm, so that a person
+// can follow it from there, and it stays right, when the folder with all the
+// roots is moved.
+func (s *sourceList) add(name, fullPath string, info fs.FileInfo) {
 	path, err := filepath.Rel(s.dir, fullPath)
 	if err != nil { // on another drive (Windows)
 		path = fullPath
 	}
 	for _, f := range s.list {
-		if f.path == path {
+		if f.name == name {
 			return
 		}
 	}
-	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), path: path})
+	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), name: name, path: path})
 }
 
 // errStale is wrapped by the error of a compiled file, which has to be made
@@ -137,13 +156,15 @@ var errStale = errors.New("made from other template files")
 
 // checkSources returns an error wrapping [errStale], when one of the source
 // files `sources` of a compiled file in the folder `dir` is different now:
-// another file is found first in the [Gledki.Roots], its time or its size is
-// different, or it is missing. The first source must be the main template file
-// `fullPath`, whose FileInfo `info` is already known.
+// another file is found with its name in the [Gledki.Roots], its time or its
+// size is different, or it is missing. The first source must be the main
+// template file `fullPath`, whose FileInfo `info` is already known.
 //
-// A path in the header is only compared: the files are looked for as the
-// template files always are, so a header, changed by hand, reads nothing
-// outside the roots.
+// The files are looked for by their names, as when the template is compiled,
+// and a path in the header is only compared. So a header, changed by hand,
+// reads nothing outside the roots. The path alone is not enough: when a root is
+// inside another one, the old file of a name may still be in the roots, while
+// the name is already another file.
 //
 // Why different and not only newer: a template file, copied with its old time
 // (from a backup, with cp -p or rsync -t), or compiled while the clock was
@@ -156,12 +177,8 @@ func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []
 	for i, s := range sources {
 		path, found, current := filepath.Join(dir, s.path), fullPath, info
 		if i > 0 {
-			_, rel, ok := t.deepestRoot(path)
-			if !ok {
-				return fmt.Errorf("template %s: %w: %w", s.path, errStale, errOutsideRoots)
-			}
 			var err error
-			if found, current, err = t.findInfo(rel); err != nil {
+			if found, current, err = t.findInfo(s.name); err != nil {
 				return fmt.Errorf("%w: %w", errStale, err)
 			}
 		}
