@@ -158,7 +158,14 @@ The documentation uses these words for the different notions of a template:
     are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
     `view.htmc`) next to the template file, so it is inside the roots too. It
-    contains the compiled text.
+    starts with a header, a comment, which lists the template files it was
+    made from (the template file, its wrapper and the included files), each
+    with its modification time and size; the compiled text follows. When one
+    of these files is different (another time or size, or it is missing), or
+    the first file with its path in the roots is another one, the compiled
+    file is made again. A compiled file without a header (of an older
+    version) is made again too. So nothing has to be deleted after a change
+    or an update.
   - parsed template: the steps of a compiled text – its pieces and the tags
     between them, with the ready call (see Calls) or dotted name (see Dot
     notation) of each tag next to it. They are made once, so executing them
@@ -316,10 +323,7 @@ with [go/parser.ParseExpr], so the names are Go identifiers (потребите�
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
 ${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
-removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
-version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files (for example `*.htmc`)
-after an update.
+removed, so ${us er.FirstName} is not a dotted name.
 
 In the arguments of a call the spaces stay in the text of the call that the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is
@@ -771,8 +775,18 @@ not. What follows from this:
 */
 type TagFunc = stavki.TagFunc
 
-// filesMap keeps the content of files by their full path (full path => file
-// content). One [Gledki] instance is often used by many goroutines at the same
+// loadedFile is a template file, as it was read from disk: its text and its
+// [fs.FileInfo], taken from the same opened file before reading it. They are
+// kept together, because the header of a compiled file must have the time and
+// the size of the text in it (see [sourceFile]). With the time of the file now
+// and an older text from memory the compiled file would never be made again.
+type loadedFile struct {
+	text string
+	info fs.FileInfo
+}
+
+// filesMap keeps the read files by their full path (full path =>
+// [loadedFile]). One [Gledki] instance is often used by many goroutines at the same
 // time (for example one per HTTP request), and the first requests may load or
 // compile the same template at the same moment. A plain map would be changed
 // and read by them at the same time (a data race). So filesMap keeps the
@@ -783,19 +797,19 @@ type filesMap struct {
 	m sync.Map
 }
 
-// load returns the content stored for `path` and true, or "" and false if
-// nothing is stored for it.
-func (f *filesMap) load(path string) (string, bool) {
-	text, ok := f.m.Load(path)
+// load returns the file stored for `path` and true, or an empty loadedFile and
+// false if nothing is stored for it.
+func (f *filesMap) load(path string) (loadedFile, bool) {
+	file, ok := f.m.Load(path)
 	if !ok {
-		return "", false
+		return loadedFile{}, false
 	}
-	return text.(string), true
+	return file.(loadedFile), true
 }
 
-// store keeps `text` as the content for `path`.
-func (f *filesMap) store(path, text string) {
-	f.m.Store(path, text)
+// store keeps `file` as the file for `path`.
+func (f *filesMap) store(path string, file loadedFile) {
+	f.m.Store(path, file)
 }
 
 // Stash is an alias for `map[string]any` for replacement into templates. Its
@@ -814,7 +828,7 @@ type Gledki struct {
 	// Gledki, so it cannot be used by many of them at the same time. Pass a
 	// Stash to [Gledki.Exec] instead. Removed in v0.8.0.
 	Stash Stash
-	// file name => file contents
+	// full path => the read file
 	files filesMap
 	// compiled and parsed templates
 	compiled compiledMap
@@ -952,12 +966,17 @@ be executed with [Gledki.Exec]. This means:
     *Gledki (the current instance), for subsequent use during the same run of
     the application. The compiled text is also written to the compiled file
     (the template file with [CompiledSuffix] attached to its extension, in
-    the same directory). Compile returns after the compiled file is written.
+    the same directory), after a header with the template files it was made
+    from (see compiled file in Terms). Compile returns the compiled text
+    without the header, after the compiled file is written. If the compiled
+    file cannot be written, a warning is logged and the compiled template is
+    used: the next run of the application only compiles it again.
   - If CacheTemplates is true, the next call (in the same run, from memory)
     or the next run of the application (from the compiled file) simply takes
     the compiled template. All the steps above are skipped, except that the
-    compiled text from a compiled file is parsed once. A compiled file, whose
-    compiled text cannot be parsed, is not used: the compiled text is made
+    compiled text from a compiled file is parsed once. A compiled file, one
+    of whose template files is different now, or whose compiled text cannot
+    be parsed, is not used: the compiled text is made
     again from the template files (so that the template file with the start
     tag without an end tag is reported) and the compiled file is overwritten.
     Then the compiled template is kept in memory, so the compiled file is not
@@ -1017,23 +1036,27 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 		builtinsRead.Store(true)
 	}
 	name := path
-	if path, err = t.findFile(path); err != nil {
+	var info fs.FileInfo
+	if path, info, err = t.findInfo(path); err != nil {
 		return nil, err
 	}
 	if CacheTemplates {
-		if compiledT, err = t.loadCompiled(path); err == nil {
+		if compiledT, err = t.loadCompiled(path, info); err == nil {
 			t.byName.store(name, compiledT)
 			return compiledT, nil
 		}
 	}
 	// t.Logger.Debugf("compile('%s')", path)
 
-	var text string
-	if text, err = t.LoadFile(path); err != nil {
+	_, file, err := t.loadFile(path)
+	if err != nil {
 		return nil, err
 	}
 	tCheck := &tagCheck{}
-	if text, err = t.preprocess(path, text, 0, tCheck); err != nil {
+	sources := &sourceList{}
+	sources.add(t, path, file.info)
+	text, err := t.preprocess(path, file.text, 0, tCheck, sources)
+	if err != nil {
 		return nil, err
 	}
 	compiledT = t.parse(text)
@@ -1047,7 +1070,11 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 	}
 	if CacheTemplates {
 		t.compiled.store(path, compiledT)
-		t.storeCompiled(path, text)
+		if err := t.storeCompiled(path, text, sources.list); err != nil {
+			// The page is still shown: a compiled file, which cannot be
+			// written, only makes the next process compile it again.
+			t.Logger.Warnf("compiled file %s: %v", path+CompiledSuffix, err)
+		}
 		t.byName.store(name, compiledT)
 	}
 	return compiledT, nil
@@ -1055,15 +1082,17 @@ func (t *Gledki) compile(path string) (compiledT *compiledTemplate, err error) {
 
 // loadCompiled returns the compiled template of the template file `fullPath`
 // with a nil error. It takes it from memory, if it is there. Otherwise it
-// reads the compiled text from the compiled file (fullPath +
-// [CompiledSuffix]), parses it into a parsed template and keeps both in
-// memory for the next call. If the compiled file cannot be read (also when it
-// is outside the [Gledki.Roots]) or its compiled text cannot be parsed, it
-// returns nil and the error.
+// reads the compiled file (fullPath + [CompiledSuffix]), checks with
+// [Gledki.checkSources] that its template files are the same as when it was
+// written (`info` is the FileInfo of the template file, or nil), parses its
+// compiled text into a parsed template and keeps both in memory for the next
+// call. If the compiled file cannot be read (also when it is outside the
+// [Gledki.Roots]), has no header, was made from other template files or its
+// compiled text cannot be parsed, it returns nil and the error.
 // TODO: Decide whether the compiled file has to contain also a private stash
 // of the template (for example as a gob), which is merged at execution time
 // with the Stash used to execute and render the template.
-func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
+func (t *Gledki) loadCompiled(fullPath string, info fs.FileInfo) (*compiledTemplate, error) {
 	if compiledT, ok := t.compiled.load(fullPath); ok {
 		return compiledT, nil
 	}
@@ -1076,9 +1105,14 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("compiled file: %w", err)
 	}
-	// TODO: Changes for how compiled files are kept in memory, depending on
-	// the changed file format, go here.
-	compiledT := t.parse(string(data))
+	sources, text, ok := parseHeader(t.Tags, string(data))
+	if !ok {
+		return nil, fmt.Errorf("compiled file %s: no header of version %d", fullPath+CompiledSuffix, compiledVersion)
+	}
+	if err = t.checkSources(fullPath, info, sources); err != nil {
+		return nil, fmt.Errorf("compiled file %s: %w", fullPath+CompiledSuffix, err)
+	}
+	compiledT := t.parse(text)
 	if compiledT.unclosed {
 		// Compile it again from the template files, so that the template
 		// file with the start delimiter without an end delimiter is reported.
@@ -1095,12 +1129,12 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 	return compiledT, nil
 }
 
-// storeCompiled writes the compiled text `text` to the compiled file of the
-// template file `fullPath` (fullPath + [CompiledSuffix]). It panics if the
-// compiled file cannot be written, also when it would be outside the
-// [Gledki.Roots].
+// storeCompiled writes the header with the template files `sources` and the
+// compiled text `text` to the compiled file of the template file `fullPath`
+// (fullPath + [CompiledSuffix]). It returns an error, if the compiled file
+// cannot be written, also when it would be outside the [Gledki.Roots].
 //
-// The file is replaced at once (atomically): `text` is first written to a new
+// The file is replaced at once (atomically): the content is first written to a new
 // temporary file in the same directory, and then the temporary file is renamed
 // to the compiled file. Writing straight into the compiled file would first
 // empty it and then fill it. Another goroutine, which reads the compiled file
@@ -1113,18 +1147,22 @@ func (t *Gledki) loadCompiled(fullPath string) (*compiledTemplate, error) {
 // left after a crash, too.
 // TODO: Decide whether the file has to contain also a private stash of the
 // template (for example as a gob).
-func (t *Gledki) storeCompiled(fullPath, text string) {
+func (t *Gledki) storeCompiled(fullPath, text string, sources []sourceFile) error {
 	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
+	header, err := formatHeader(t.Tags, sources)
+	if err != nil {
+		return err
+	}
 	r, rel, err := t.rootOf(fullPath)
 	if err != nil {
-		t.Logger.Panic(err)
+		return err
 	}
 	pattern := strings.TrimSuffix(filepath.Base(rel), t.Ext) + ".*" + t.Ext + CompiledSuffix
 	tmp, tmpRel, err := createTemp(r, filepath.Dir(rel), pattern)
 	if err != nil {
-		t.Logger.Panic(err)
+		return err
 	}
-	_, err = tmp.WriteString(text)
+	_, err = tmp.WriteString(header + text)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
@@ -1133,8 +1171,8 @@ func (t *Gledki) storeCompiled(fullPath, text string) {
 	}
 	if err != nil {
 		_ = r.Remove(tmpRel)
-		t.Logger.Panic(err)
 	}
+	return err
 }
 
 // Execute takes the compiled template of the template file `path` (making it
@@ -1178,28 +1216,55 @@ func (t *Gledki) loadFiles() error {
 // the [Gledki.Roots]; a path out of them is an error (see Roots in the package
 // documentation).
 func (t *Gledki) LoadFile(path string) (string, error) {
-	path, err := t.findFile(path)
+	_, file, err := t.loadFile(path)
+	return file.text, err
+}
+
+// loadFile does the work of [Gledki.LoadFile] and returns the full path of the
+// template file `path` and the file with its [fs.FileInfo] from the time, when
+// its text was read.
+func (t *Gledki) loadFile(path string) (string, loadedFile, error) {
+	fullPath, err := t.findFile(path)
 	if err != nil {
-		return "", err
+		return "", loadedFile{}, err
 	}
 	if CacheTemplates {
-		if text, ok := t.files.load(path); ok && text != `` {
-			return text, nil
+		if file, ok := t.files.load(fullPath); ok && file.text != `` {
+			return fullPath, file, nil
 		}
 	}
-	r, rel, err := t.rootOf(path)
+	file, err := t.readFile(fullPath)
 	if err != nil {
-		return "", err
+		return "", loadedFile{}, err
 	}
-	data, err := r.ReadFile(rel)
-	if err != nil {
-		return "", err
-	}
-	text := string(data)
 	if CacheTemplates {
-		t.files.store(path, text)
+		t.files.store(fullPath, file)
 	}
-	return text, nil
+	return fullPath, file, nil
+}
+
+// readFile reads the template file `fullPath` from disk. Its [fs.FileInfo] is
+// taken before the text: if the file is changed meanwhile, the next process
+// sees another time and makes the compiled file again.
+func (t *Gledki) readFile(fullPath string) (file loadedFile, err error) {
+	r, rel, err := t.rootOf(fullPath)
+	if err != nil {
+		return loadedFile{}, err
+	}
+	f, err := r.Open(rel)
+	if err != nil {
+		return loadedFile{}, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return loadedFile{}, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return loadedFile{}, err
+	}
+	return loadedFile{text: string(data), info: info}, nil
 }
 
 /*

@@ -1,7 +1,9 @@
 package gledki
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strconv"
 	"strings"
 	"time"
@@ -100,4 +102,61 @@ func parseHeader(tags [2]string, data string) (sources []sourceFile, text string
 		sources = append(sources, sourceFile{modTime: modTime, size: size, path: fields[2]})
 	}
 	return sources, text, true
+}
+
+// sourceList collects the source files of one compilation: the main template
+// file, its wrapper and the included files, each once. One sourceList is used
+// by one compilation only.
+type sourceList struct {
+	list []sourceFile
+}
+
+// add keeps the template file `fullPath` with its FileInfo `info`, with its
+// path relative to its root (see [Gledki.deepestRoot]), if it is not kept yet.
+func (s *sourceList) add(t *Gledki, fullPath string, info fs.FileInfo) {
+	_, rel, ok := t.deepestRoot(fullPath)
+	if !ok || info == nil {
+		return
+	}
+	for _, f := range s.list {
+		if f.path == rel {
+			return
+		}
+	}
+	s.list = append(s.list, sourceFile{modTime: info.ModTime(), size: info.Size(), path: rel})
+}
+
+// errStale is wrapped by the error of a compiled file, which has to be made
+// again.
+var errStale = errors.New("made from other template files")
+
+// checkSources returns an error wrapping [errStale], when one of the source
+// files `sources` of the compiled file of the main template file `fullPath`
+// is different now: for every source the first file with its path in the
+// [Gledki.Roots] is found, and its time or its size is different, or it is
+// missing. The first source is the main template file itself, whose FileInfo
+// `info` is already known (nil, if it is not).
+//
+// Why different and not only newer: a template file, copied with its old time
+// (from a backup, with cp -p or rsync -t), or compiled while the clock was
+// ahead, would be taken for an older one and the old compiled text would be
+// shown without a word. Different makes it again at most once too often.
+func (t *Gledki) checkSources(fullPath string, info fs.FileInfo, sources []sourceFile) error {
+	_, mainRel, _ := t.deepestRoot(fullPath)
+	if len(sources) == 0 || sources[0].path != mainRel {
+		return fmt.Errorf("%s: %w", fullPath, errStale)
+	}
+	for i, s := range sources {
+		current := info
+		if i > 0 || current == nil {
+			var err error
+			if _, current, err = t.findInfo(s.path); err != nil {
+				return fmt.Errorf("%w: %w", errStale, err)
+			}
+		}
+		if !current.ModTime().Equal(s.modTime) || current.Size() != s.size {
+			return fmt.Errorf("template %s: %w", s.path, errStale)
+		}
+	}
+	return nil
 }

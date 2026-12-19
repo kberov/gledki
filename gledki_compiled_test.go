@@ -98,18 +98,19 @@ func TestCompileUnclosedTag(t *testing.T) {
 // used: the template is compiled again and the compiled file is overwritten.
 func TestCompileBrokenCompiledFile(t *testing.T) {
 	root := t.TempDir()
-	writeFiles(t, root, map[string]string{
-		"page.htm":                  "<p>${title}</p>",
-		"page.htm" + CompiledSuffix: "<p>${title",
-	})
+	writeFiles(t, root, map[string]string{"page.htm": "<p>${title}</p>"})
+	writeCompiled(t, newIn(t, root, tagsPair), "page", "<p>${title")
 	tpls := newIn(t, root, tagsPair)
 	text, err := tpls.Compile("page")
 	if err != nil || text != "<p>${title}</p>" {
 		t.Fatalf("got %q, %v", text, err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "page.htm"+CompiledSuffix))
-	if err != nil || string(data) != "<p>${title}</p>" {
-		t.Fatalf("the compiled file must be overwritten, got %q, %v", data, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, text, ok := parseHeader(tpls.Tags, string(data)); !ok || text != "<p>${title}</p>" {
+		t.Fatalf("the compiled file must be overwritten, got %q", data)
 	}
 }
 

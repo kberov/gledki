@@ -227,7 +227,14 @@ The documentation uses these words for the different notions of a template:
     are left. [Gledki.Compile] returns it.
   - compiled file: the file `fullPath` + [CompiledSuffix] (for example
     `view.htmc`) next to the template file, so it is inside the roots too. It
-    contains the compiled text.
+    starts with a header, a comment, which lists the template files it was
+    made from (the template file, its wrapper and the included files), each
+    with its modification time and size; the compiled text follows. When one
+    of these files is different (another time or size, or it is missing), or
+    the first file with its path in the roots is another one, the compiled
+    file is made again. A compiled file without a header (of an older
+    version) is made again too. So nothing has to be deleted after a change
+    or an update.
   - parsed template: the steps of a compiled text – its pieces and the tags
     between them, with the ready call (see Calls) or dotted name (see Dot
     notation) of each tag next to it. They are made once, so executing them
@@ -385,10 +392,7 @@ with [go/parser.ParseExpr], so the names are Go identifiers (потребите�
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
 ${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
-removed, so ${us er.FirstName} is not a dotted name. A compiled file of an older
-version may have a tag with spaces around the dot. It writes no field, until
-the compiled file is deleted, so delete these files (for example `*.htmc`)
-after an update.
+removed, so ${us er.FirstName} is not a dotted name.
 
 In the arguments of a call the spaces stay in the text of the call that the
 messages show, but the name is the same: in ${If(u, user . FirstName)} it is

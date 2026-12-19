@@ -3,7 +3,6 @@ package gledki
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -173,10 +172,7 @@ func TestNestedOldCompiledFile(t *testing.T) {
 	const text = "<p>\n${If(Hello(), `x`)}</p>"
 	writeFiles(t, root, page(text))
 	tpls := newIn(t, root, tagsPair)
-	compiledFile := fullPathOf(t, tpls, "page") + CompiledSuffix
-	if err := os.WriteFile(compiledFile, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeCompiled(t, tpls, "page", text)
 	var out strings.Builder
 	var err error
 	msg := panicMessage(func() { _, err = tpls.Exec(&out, "page", Stash{"name": "Ana"}) })

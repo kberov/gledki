@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/labstack/gommon/log"
 )
@@ -267,7 +268,9 @@ func TestOtherPanics(t *testing.T) {
 	tpls, _ := New(includePaths, filesExt, tagsPair, false)
 	path := "/ff/a.htm"
 	tpls.compiled.store(path, tpls.parse("bla"))
-	expectPanic(t, func() { tpls.storeCompiled(path, "bla") })
+	if err := tpls.storeCompiled(path, "bla", nil); err == nil {
+		t.Error("storeCompiled returned no error for a path outside the roots")
+	}
 	expectPanic(t, func() { tpls.MustLoadFile(path) })
 	expectPanic(t, func() { Must([]string{"/aaa/bbb"}, filesExt, tagsPair, false) })
 }
@@ -573,13 +576,17 @@ func TestStoreCompiledReplacesAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpls.storeCompiled(fullPath, "<p>${title}</p>")
+	sources := []sourceFile{{modTime: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), size: 15, path: "card" + filesExt}}
+	if err = tpls.storeCompiled(fullPath, "<p>${title}</p>", sources); err != nil {
+		t.Fatal(err)
+	}
 
 	data, err := os.ReadFile(fullPath + CompiledSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "<p>${title}</p>" {
+	got, text, ok := parseHeader(tpls.Tags, string(data))
+	if !ok || text != "<p>${title}</p>" || len(got) != 1 || got[0] != sources[0] {
 		t.Fatalf("compiled file: got %q", data)
 	}
 	entries, err := os.ReadDir(root)

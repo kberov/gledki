@@ -3,7 +3,6 @@ package gledki
 import (
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -308,10 +307,7 @@ func TestCallsFromCompiledFile(t *testing.T) {
 	if got := exec(); got != "x" {
 		t.Fatalf("from the compiled file: got %q", got)
 	}
-	compiledFile := fullPathOf(t, newIn(t, root, tagsPair), "page") + CompiledSuffix
-	if err := os.WriteFile(compiledFile, []byte("${If(u)}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeCompiled(t, newIn(t, root, tagsPair), "page", "${If(u)}")
 	if got := exec(); got != "x" {
 		t.Fatalf("from a wrong compiled file: got %q", got)
 	}

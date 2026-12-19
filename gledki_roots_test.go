@@ -288,8 +288,8 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	fullPath := filepath.Join(dir, "tpl/sub/x.htm")
 	outside := filepath.Join(dir, "out/x.htm"+CompiledSuffix)
 
-	if msg := panicMessage(func() { tpls.storeCompiled(fullPath, "t") }); msg == "" {
-		t.Error("storeCompiled did not panic")
+	if err := tpls.storeCompiled(fullPath, "t", nil); err == nil {
+		t.Error("storeCompiled returned no error")
 	}
 	if matches, _ := filepath.Glob(filepath.Join(dir, "out", "*"+CompiledSuffix)); len(matches) > 0 {
 		t.Errorf("storeCompiled wrote outside the root: %v", matches)
@@ -298,7 +298,7 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("stolen"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := tpls.loadCompiled(fullPath); err == nil {
+	if c, err := tpls.loadCompiled(fullPath, nil); err == nil {
 		t.Errorf("loadCompiled read outside the root: %v", c)
 	}
 }
