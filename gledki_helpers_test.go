@@ -82,11 +82,11 @@ func panicMessage(f func()) (msg string) {
 // fullPathOf returns the full path of the template file `path` in `gld`.
 func fullPathOf(tb testing.TB, gld *Gledki, path string) string {
 	tb.Helper()
-	fullPath, err := gld.findFile(path)
+	root, name, _, err := gld.findFile(path)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return fullPath
+	return filepath.Join(root.Name(), name)
 }
 
 // writeCompiled writes the compiled file of the template file `path` in `gld`
@@ -95,21 +95,17 @@ func fullPathOf(tb testing.TB, gld *Gledki, path string) string {
 // read and not made again (see [Gledki.checkSources]).
 func writeCompiled(tb testing.TB, gld *Gledki, path, text string) {
 	tb.Helper()
-	fullPath, info, err := gld.findInfo(path)
+	root, name, info, err := gld.findFile(path)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	r, rel, err := gld.compiledFile(fullPath)
+	sources := &sourceList{dir: filepath.Dir(gld.compiledFile(name))}
+	sources.add(path, filepath.Join(root.Name(), name), info)
+	header, err := formatHeader(gld.tags, sources.list)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	sources := &sourceList{dir: filepath.Dir(filepath.Join(r.Name(), rel))}
-	sources.add(path, fullPath, info)
-	header, err := formatHeader(gld.Tags, sources.list)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	if err = r.WriteFile(rel, []byte(header+text), 0o600); err != nil {
+	if err = gld.roots[0].WriteFile(name+CompiledSuffix, []byte(header+text), 0o600); err != nil {
 		tb.Fatal(err)
 	}
 }

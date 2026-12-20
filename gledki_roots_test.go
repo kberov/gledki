@@ -1,8 +1,10 @@
 package gledki
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +110,15 @@ var outsideCases = []outsideCase{
 	{name: "relative up", files: map[string]string{"out/x.htm": "X"},
 		page: "../out/x", want: []string{"../out/x"}},
 	{name: "absolute outside", files: map[string]string{"out/x.htm": "X"},
-		page: tempMark + "/out/x", want: []string{"/out/x"}},
+		page: tempMark + "/out/x", want: []string{"/out/x", "absolute path"}},
+	{name: "absolute inside", files: map[string]string{"tpl/x.htm": "X"},
+		page: tempMark + "/tpl/x", want: []string{"/tpl/x", "absolute path"}},
+	{name: "include with a slash", files: map[string]string{"tpl/page.htm": "${include /x}", "tpl/x.htm": "X"},
+		page: "page", want: []string{"include /x", "line 1", "absolute path"}},
+	{name: "wrapper with a slash", files: map[string]string{"tpl/page.htm": "${wrapper /x}body", "tpl/x.htm": "X"},
+		page: "page", want: []string{"wrapper /x", "line 1", "absolute path"}},
+	{name: "Exec with a slash", files: map[string]string{"tpl/page.htm": "${Exec(`/x`)}", "tpl/x.htm": "X"},
+		page: "page", want: []string{"/x", "absolute path"}},
 	{name: "sibling with the same start", files: map[string]string{"tpl-other/x.htm": "X"},
 		page: tempMark + "/tpl-other/x", want: []string{"tpl-other/x"}},
 	{name: "link out", files: map[string]string{"out/x.htm": "X"},
@@ -185,11 +195,10 @@ type allowedCase struct {
 var allowedCases = []allowedCase{
 	{name: "dot dot inside", files: map[string]string{"tpl/ok.htm": "OK"}, page: "partials/../ok", want: "OK"},
 	{name: "deep dot dot inside", files: map[string]string{"tpl/ok.htm": "OK"}, page: "partials/a/../../ok", want: "OK"},
-	{name: "absolute inside", files: map[string]string{"tpl/ok.htm": "OK"}, page: tempMark + "/tpl/ok", want: "OK"},
 	{name: "relative link", files: map[string]string{"tpl/ok.htm": "OK"},
 		links: map[string]string{"tpl/x.htm": "ok.htm"}, page: "x", want: "OK"},
-	{name: "absolute in the second root", files: map[string]string{"a/x.htm": "A", "b/x.htm": "B"},
-		roots: []string{"a", "b"}, page: tempMark + "/b/x", want: "B"},
+	{name: "with the extension", files: map[string]string{"a/y.htm": "A", "b/x.htm": "B"},
+		roots: []string{"a", "b"}, page: "x.htm", want: "B"},
 }
 
 // TestStillAllowed checks the paths, which stay allowed.
@@ -202,7 +211,7 @@ func TestStillAllowed(t *testing.T) {
 				roots = []string{"tpl"}
 			}
 			tpls := newWithRoots(t, dir, roots...)
-			if got := execute(t, tpls, strings.ReplaceAll(c.page, tempMark, dir), Stash{}); got != c.want {
+			if got := execute(t, tpls, c.page, Stash{}); got != c.want {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
@@ -224,25 +233,50 @@ func newWithRoots(tb testing.TB, dir string, roots ...string) *Gledki {
 	return tpls
 }
 
-// TestRootAddedAfterNew checks that a root, added to Roots after New, is
-// used too.
-func TestRootAddedAfterNew(t *testing.T) {
-	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/only_in_b.htm": "B"}, nil)
-	tpls := newWithRoots(t, dir, "a")
-	tpls.Roots = append(tpls.Roots, filepath.Join(dir, "b"))
-	if got := execute(t, tpls, "only_in_b", Stash{}); got != "B" {
-		t.Fatalf("got %q, want %q", got, "B")
+// TestRootsOfCallerChanged checks that a Gledki keeps its roots, when the
+// program changes the slice, which it gave to New.
+func TestRootsOfCallerChanged(t *testing.T) {
+	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/x.htm": "B"}, nil)
+	roots := []string{filepath.Join(dir, "a")}
+	tpls, err := New(roots, filesExt, tagsPair, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots[0] = filepath.Join(dir, "b")
+	if got := execute(t, tpls, "x", Stash{}); got != "A" {
+		t.Fatalf("got %q, want %q", got, "A")
+	}
+}
+
+// TestRootWithSlash checks that a root, given with a slash at the end, is used
+// as without it.
+func TestRootWithSlash(t *testing.T) {
+	dir := makeTree(t, map[string]string{"a/x.htm": "A"}, nil)
+	tpls, err := New([]string{filepath.Join(dir, "a") + "/"}, filesExt, tagsPair, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := execute(t, tpls, "x", Stash{}); got != "A" {
+		t.Errorf("got %q, want %q", got, "A")
+	}
+}
+
+// TestNoRoots checks that without roots every template is missing.
+func TestNoRoots(t *testing.T) {
+	tpls, err := New(nil, filesExt, tagsPair, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tpls.Exec(io.Discard, "x", Stash{}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want %v", err, fs.ErrNotExist)
 	}
 }
 
 // TestRootsConcurrent executes templates from two roots in many goroutines
-// at once; with -race it checks that the roots are opened without a data
-// race. The second root is added after New, so that it is opened by the
-// goroutines and not already by New.
+// at once; with -race it checks that the roots are used without a data race.
 func TestRootsConcurrent(t *testing.T) {
 	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/y.htm": "B"}, nil)
-	tpls := newWithRoots(t, dir, "a")
-	tpls.Roots = append(tpls.Roots, filepath.Join(dir, "b"))
+	tpls := newWithRoots(t, dir, "a", "b")
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
@@ -288,7 +322,7 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	fullPath := filepath.Join(dir, "tpl/sub/x.htm")
 	outside := filepath.Join(dir, "out/x.htm"+CompiledSuffix)
 
-	if err := tpls.storeCompiled(fullPath, "t", nil); err == nil {
+	if err := tpls.storeCompiled("sub/x.htm", "t", nil); err == nil {
 		t.Error("storeCompiled returned no error")
 	}
 	if matches, _ := filepath.Glob(filepath.Join(dir, "out", "*"+CompiledSuffix)); len(matches) > 0 {
@@ -298,7 +332,7 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("stolen"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := tpls.loadCompiled(fullPath, nil); err == nil {
+	if c, err := tpls.loadCompiled("sub/x.htm", fullPath, nil); err == nil {
 		t.Errorf("loadCompiled read outside the root: %v", c)
 	}
 }
@@ -412,22 +446,45 @@ func TestRootInsideRoot(t *testing.T) {
 	}
 }
 
-// TestRelativeRootAddedAfterNew checks that a root, added to Roots after New
-// as a path relative to the working folder, is used like the roots given to
-// New, both for a name and for an absolute path.
-func TestRelativeRootAddedAfterNew(t *testing.T) {
-	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/y.htm": "B"}, nil)
-	t.Chdir(dir)
-	tpls, err := New([]string{"a"}, filesExt, tagsPair, false)
+// TestRootInsideLongRoot checks that a file of an inner root, which is a
+// symbolic link out of the outer root, is read through the inner root, also
+// when the outer root is written with a longer path.
+func TestRootInsideLongRoot(t *testing.T) {
+	dir := makeTree(t, map[string]string{"common/x.htm": "X"}, map[string]string{"tpl/shared": "../common"})
+	outer := dir + strings.Repeat("/common/..", 3) + "/tpl"
+	tpls, err := New([]string{outer, filepath.Join(dir, "tpl/shared")}, filesExt, tagsPair, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpls.Logger = logger
-	tpls.Roots = append(tpls.Roots, "b")
-	for _, page := range []string{"y", filepath.Join(dir, "b/y")} {
-		var out strings.Builder
-		if _, err := tpls.Exec(&out, page, Stash{}); err != nil || out.String() != "B" {
-			t.Errorf("%s: got %q, %v", page, out.String(), err)
+	if got := execute(t, tpls, "x", Stash{}); got != "X" {
+		t.Fatalf("got %q, want %q", got, "X")
+	}
+}
+
+// TestLoadFilesInLinkedRoot checks that New loads the template files also when
+// the root itself is a symbolic link.
+func TestLoadFilesInLinkedRoot(t *testing.T) {
+	dir := makeTree(t, map[string]string{"real/sub/x.htm": "X"}, map[string]string{"link": "real"})
+	tpls, err := New([]string{filepath.Join(dir, "link")}, filesExt, tagsPair, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tpls.files.load(filepath.Join("sub", "x.htm")); !ok {
+		t.Fatal("link/sub/x.htm is not loaded")
+	}
+}
+
+// TestLoadFilesInAllRoots checks that New loads the template files of every
+// root and keeps for a name the file of the first root, which has it.
+func TestLoadFilesInAllRoots(t *testing.T) {
+	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/x.htm": "B", "b/y.htm": "Y"}, nil)
+	tpls, err := New([]string{filepath.Join(dir, "a"), filepath.Join(dir, "b")}, filesExt, tagsPair, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"x.htm": "A", "y.htm": "Y"} {
+		if file, ok := tpls.files.load(name); !ok || file.text != want {
+			t.Errorf("%s: got %q, want %q", name, file.text, want)
 		}
 	}
 }

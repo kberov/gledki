@@ -25,17 +25,12 @@ func ExampleNew() {
 	}
 	fmt.Printf(`A gledki object properties:
 	Stash: %#v
-	Ext: %#v
-	Tags: %#v
 	IncludeLimit: %d (default)
 	Logger: %T from "github.com/labstack/gommon/log"
-`, tpls.Stash, tpls.Ext,
-		tpls.Tags, tpls.IncludeLimit, tpls.Logger)
+`, tpls.Stash, tpls.IncludeLimit, tpls.Logger)
 	// Output:
 	// A gledki object properties:
 	//	Stash: map[string]interface {}{}
-	//	Ext: ".htm"
-	//	Tags: [2]string{"${", "}"}
 	//	IncludeLimit: 4 (default)
 	//	Logger: *log.Logger from "github.com/labstack/gommon/log"
 }
@@ -71,7 +66,7 @@ func ExampleGledki_Execute_simple() {
 			// tmpls.Stash entries and even the entire Stash can be modified
 			// from within tmpls.TagFunc
 			tpls.Stash["generator"] = "Something"
-			return w.Write([]byte("<p>Some complex callculations to construct the body.</p>"))
+			return w.Write([]byte("<p>Some complex calculations to construct the body.</p>"))
 		}),
 	})
 
@@ -90,7 +85,7 @@ func ExampleGledki_Execute_simple() {
 	//         <header><h1>Hello</h1></header>
 	//         <h1>Hello</h1>
 	//         <section>
-	//             <p>Some complex callculations to construct the body.</p>
+	//             <p>Some complex calculations to construct the body.</p>
 	//             <p>Changed generator to "Something".</p>
 	//         </section>
 	//         <footer>Тази страница бе създадена с Something.</footer>
@@ -113,7 +108,7 @@ func ExampleGledki_Exec() {
 		// Entries of the stash of this execution can be changed from within
 		// a TagFunc.
 		stash["generator"] = "Something"
-		return w.Write([]byte("<p>Some complex callculations to construct the body.</p>"))
+		return w.Write([]byte("<p>Some complex calculations to construct the body.</p>"))
 	})
 
 	// See used templates in testdata/tpls.
@@ -130,7 +125,7 @@ func ExampleGledki_Exec() {
 	//         <header><h1>Hello</h1></header>
 	//         <h1>Hello</h1>
 	//         <section>
-	//             <p>Some complex callculations to construct the body.</p>
+	//             <p>Some complex calculations to construct the body.</p>
 	//             <p>Changed generator to "Something".</p>
 	//         </section>
 	//         <footer>Тази страница бе създадена с Something.</footer>

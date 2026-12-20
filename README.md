@@ -1,37 +1,168 @@
 # Gledki (Гледки)
 
-Package gledki provides a templates and data manager, and a preprocessor for
-[fasttemplate].
+Package gledki assembles text from template files and Go functions, using a
+subset of Go syntax. It evolved from a preprocessor for [fasttemplate] and is
+still evolving.
 
-Because fasttemplate is minimalistic, the need for this wrapper arose. Two
-template directives were implemented – `wrapper` and `include`. They made
-[gledki](https://pkg.go.dev/github.com/kberov/gledki) powerful enough for use in big and complex web applications.
-Directives are applied and comments `${# …}` are removed in one pass when a
-template is compiled; a line with only comments is removed entirely.
+## Synopsis
 
-The main template (the one whose partial path you pass as argument to
-[Gledki.Exec]) can be compiled from several files – as many as you need –
-with the simple approach of wrapping and including partial files recursively.
-[TagFunc] allows us to keep logic in our Go code and prepare pieces of the
-output as needed. Using TagFunc cleverly gives us complete separation of
-concerns – output and logic. In a function of type TagFunc we can call
-[Gledki.Exec] in our Go code to execute partial templates, make any
-calculations and write the output in place of the tag in the current template.
-No need to learn a new template language. The possibilities of this simple but
-powerful technique inspired me to write this wrapper.
-Ah, and „gledki(гледки)“ means "views" in Bulgarian.
+Simple usage in the style of fasttemplate:
 
-[Gledki.Exec] takes the stash of the execution as an argument and does not use
-[Gledki.Stash], which belongs to the [Gledki](https://pkg.go.dev/github.com/kberov/gledki#Gledki) instance and so is shared by all
-goroutines using it. So one Gledki instance can be used by many goroutines at
-the same time, each with its own stash. [Gledki.Stash], [Gledki.MergeStash] and
+	// Once on startup. One Gledki for the whole application.
+	tpls, err := gl.New(Roots, filesExt, [2]string{"<%", "%>"}, false)
+
+	if err != nil {
+		fmt.Print("Error:", err.Error())
+		os.Exit(1)
+	}
+
+	// Later… many times, for example in every HTTP request, each in its own
+	// goroutine and with its own stash.
+	stash := gl.Stash{"generator": "Гледки", "title": "Hello"}
+
+	stash["body"] = gl.TagFunc(func(w io.Writer, _ string) (int, error) {
+		// Entries of the stash of this execution can be changed from within
+		// a TagFunc.
+		stash["generator"] = "Something"
+		return w.Write([]byte("<p>Some complex calculations to construct the body.</p>"))
+	})
+
+	// See used templates in testdata/tpls.
+	_, _ = tpls.Exec(os.Stdout, "simple", stash)
+	// simple.htm
+
+	<%wrapper partials/simple_layout%>
+	<%include partials/simple_header%>
+	<h1><%title%></h1>
+	<section>
+		<%body%>
+		<p>Changed generator to "<%generator%>".</p>
+	</section>
+	<%include partials/simple_footer%>
+
+	// Output:
+	// <!doctype html>
+	// <html>
+	//     <head>
+	//         <meta charset="UTF-8">
+	//         <meta name="generator" content="Гледки">
+	//         <title>Hello</title>
+	//     </head>
+	//     <body>
+	//         <header><h1>Hello</h1></header>
+	//         <h1>Hello</h1>
+	//         <section>
+	//             <p>Some complex calculations to construct the body.</p>
+	//             <p>Changed generator to "Something".</p>
+	//         </section>
+	//         <footer>Тази страница бе създадена с Something.</footer>
+	//     </body>
+	// </html>
+
+Use stavki to generate any HTML dynamically from within Go, for example in a
+function, which some middleware calls for all HTTP handlers:
+
+	stash[`signOutButton`] = If(
+		!auth.SessionIsAboutToExpire(c),
+		AnyHTML(
+			userNames,
+			groupName,
+			Button(Attrs{
+				`hx-put`:       `/sign/out`,
+				`class`:        `button error`,
+				`hx-target`:    `main.container`,
+				`onclick`:      `hide('#sign_menu')`,
+				`hx-indicator`: `#loading`,
+			}, `Sign Out`),
+		),
+	)
+
+Define your own functions to be called from within templates:
+
+	func init() {
+		gl.Func(`selectIf`, gl.StashFunc2(selectIf))
+	}
+
+	func selectIf(_ gl.Stash, value, wanted string) string {
+		if value == wanted {
+			return `selected`
+		}
+		return ``
+	}
+
+Wrap and include files, when a template is compiled (on its first use):
+
+	${ # comments about book.htm, removed upon compilation. }
+	${wrapper layouts/default}
+	${flashes}
+	${include partials/books_new}
+
+	// Complex pages
+	<!-- layouts/default.htm -->
+	<div id="sign_menu" class="card is-hidden">
+		${
+			IfElse(
+				IsUserSignedIn, signOutButton,
+				Exec(`partials/sign_in_up_buttons`),
+			)
+		}
+	</div>
+	<main class="container">
+		${content}
+	</main>
+
+	<!-- partials/books_new.htm -->
+	<title>App Name / ${form_title}</title>
+
+	${book_errors_style}
+	<form hx-post="${scheme_host}/books/new" hx-target="main.container"
+	  hx-indicator="#loading" class="book_form">
+	  <div class="row">
+		<div class="col-12">
+		  <header>
+			<h3>${form_title}</h3>
+		  </header>
+		  <div id="book_message" class="form_errors">${message}</div>
+		</div>
+		<!-- ... -->
+		<div class="col-6" id="publish_date_field">
+			${include partials/books_publish_date_field}
+		</div>
+		<!-- ... -->
+		<select class="book_language" ${IfElse(is_published, `disabled`, `name="book_language"`)}>
+		  <option value="bg" ${selectIf(language, `bg`)}>Български</option>
+		  <option value="en" ${selectIf(language, `en`)}>English</option>
+		  <option value="de" ${selectIf(language, `de`)}>Deutsch</option>
+		</select>
+		<!-- ... -->
+		<table id="editions_table" class="${Unless(has_editions, `is-hidden`)}">
+		  <thead><tr>
+			<th>Year</th><th>Publisher</th><th>Price (${currency_value})</th>
+		  </tr></thead>
+		  <tbody>
+			${Each(editions, Exec(`partials/books_edition_row`))}
+		  </tbody>
+		</table>
+	  </div>
+	</form>
+
+Package gledki started as a small wrapper around fasttemplate with two
+directives, `wrapper` and `include`. A page can be compiled from as many files
+as you need, wrapped and included recursively.
+
+The logic stays in Go: a [TagFunc] or a function, registered with [Func],
+prepares a piece of the output, and the template only says where it goes. There
+is no new template language to learn.
+
+The output can be any text, not only HTML: the program in examples/book makes a
+book in Markdown, with a cover, contents and chapters.
+
+One [Gledki] can be used by many goroutines at the same time, when each passes
+its own stash to [Gledki.Exec]. [Gledki.Stash], [Gledki.MergeStash] and
 [Gledki.Execute] are deprecated: in v0.8.0 Execute takes the stash as an
-argument, as Exec does now, and Gledki.Stash, MergeStash and Exec are removed.
-FtExec, FtExecStd, FtExecString and FtExecStringStd were removed after
-v0.7.16: use Exec, or execute the text with fasttemplate.ExecuteFunc and write
-each value with [stavki.WriteValue] (see [TagFunc]).
+argument, as Exec does now, and the other two and Exec are removed.
 
-See the tests and sample templates for usage examples.
+Ah, and „gledki (гледки)“ means "views" in Bulgarian.
 
 ## Features
 
@@ -46,16 +177,20 @@ See the tests and sample templates for usage examples.
     and `include path/to/file`.
   - Strict separation of concerns. No templates intermingled with ifs and
     elses. No hard-to-read template files. Programming stays in Go. Templates
-    only call functions, written in Go.
+    only call functions, written in Go. Calls can be nested, as in
+    ${Upper(Trim(name))}, but a tag with more than 50 calls and dots one in
+    another logs a warning: write such logic in Go.
   - Two ways of use: TagFuncs made in Go, and calls in the templates (see Two
     ways of use).
   - Templates are compiled on first use. Calls are written in a very small
-    subset of Go syntax (names, literals and calls), parsed once with
-    [go/parser.ParseExpr] when the template is compiled. Compiled templates are
-    kept in memory and their compiled text in compiled files on disk; set
-    [CacheTemplates] to false during development.
-  - Assign values to stash keys from the template with the builtin Set; [Set]
-    is also exported, so the same function can be used from Go.
+    subset of Go syntax (names, literals and calls). They are parsed once,
+    when the template is compiled. Our own small and fast parser reads the
+    usual calls. Anything rarer, for example "\\x7d" or 0xff, is read by
+    [go/parser.ParseExpr]. Compiled templates are kept in memory and
+    their compiled text in compiled files on disk. Set [CacheTemplates] to
+    false during development to detect changes in templates without restart.
+  - Assign values to stash keys from within the template with the builtin Set;
+    [Set] is also exported, so the same function can be used from Go.
   - Conditions are supported via builtin functions [If], [IfElse], [Unless].
   - Loops with the builtin [Each]: ${Each(items, Exec(`row`))} writes the row
     for every item, as a for loop in Go; Each is also exported. A function of
@@ -70,16 +205,16 @@ See the tests and sample templates for usage examples.
     Gledki also writes integers and floats. A function of the user can take a
     parameter of any type, also a type of the program, but it must return a
     type that can be written (see Values).
-  - Comments `${# …}`, removed when the template is compiled.
+  - Comments `${# …}` are removed when the template is compiled.
   - The builtin Exec executes another template file with the same stash at
     run time, so a part can be chosen by a condition:
     ${If(showForm, Exec(`partials/form`))}.
   - Nested calls as in Go; the parts of If, IfElse and Unless run only when
     they are chosen.
-  - Several root folders, walked in their order ([Gledki.Roots]), for themes
+  - Several root folders, walked in their order (see [New]), for themes
     and multi-domain sites. Nothing outside them is read or written (see
     Roots).
-  - Delimiters of your choice ([Gledki.Tags]).
+  - Delimiters of your choice (see [New]).
   - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
     template cannot include itself forever.
   - Clear errors: a compile error names the template file and the line; at
@@ -89,7 +224,7 @@ See the tests and sample templates for usage examples.
     execution with its own stash.
   - The template files can be loaded all at once by [New], when its parameter
     loadFiles is true, or each one when it is needed.
-  - Names in any language, as in Go: ${потребител.Име}.
+  - Names in any alphabet, as in Go: ${потребител.Име}.
   - Ready components in the package [github.com/kberov/gledki/stavki]: the
     HTML tags, If, IfElse, Unless and Set, which return a [TagFunc] and can
     be used also with fasttemplate alone. stavki can also be used without any
@@ -197,8 +332,7 @@ Basic:
   - Delimiters - the starting and the ending sequence of characters that
     separate the tags from the text for output. They can be any combination of
     characters that are rarely used in the text of the template. They are
-    passed to [New] (see [Gledki.Tags]); the examples in this documentation
-    use `${` and `}`.
+    passed to [New]; the examples in this documentation use `${` and `}`.
   - Tag or placeholder - everything between the delimiters. Note that
     the tag is everything, including spaces. For `${ a tag }` the tag is
     `" a tag "`. During preprocessing Gledki removes the leading and
@@ -211,19 +345,20 @@ Basic:
 
 The documentation uses these words for the different notions of a template:
 
-  - template file: a file on disk under one of the [Gledki.Roots], for
-    example `tpls/myhandler/view.htm`. The methods take its `path` without the
-    root and the extension: `myhandler/view`. The first file, found in the
-    roots, is used (see Roots).
+  - template file: a file on disk under one of the roots, given to [New], for
+    example `tpls/myhandler/view.htm`. The methods, `include`, `wrapper` and
+    the builtin Exec take its `path` in the root, usually without the
+    extension: `myhandler/view`. The first file, found in the roots, is used
+    (see Roots).
   - template text: the content of a template file.
   - compiled text: the template text with the directives `wrapper` and
     `include` replaced by the texts of their files, and without comments. Only
     the placeholders are left in it. [Gledki.Compile] returns it.
   - compiled file: the file with the compiled text, for example `view.htmc`
-    (see [CompiledSuffix]). It is in the first of the [Gledki.Roots], in the
-    same folder as the template file in its own root. It is made again, when
-    one of the template files it was made from is changed, so it never has to
-    be deleted.
+    (see [CompiledSuffix]). It is in the first of the roots, under the same
+    name as the template file: `partials/form.htmc` for `partials/form.htm`
+    from any root. It is made again, when one of the template files it was made
+    from is changed, so it never has to be deleted.
   - parsed template: the compiled text, cut once into pieces of text and tags,
     so that executing it only writes the output.
   - compiled template: the compiled text and its parsed template, kept in
@@ -231,12 +366,11 @@ The documentation uses these words for the different notions of a template:
 
 ## Roots
 
-Template files and compiled files are read and written only inside the
-[Gledki.Roots]. A path, which goes out of them, is an error, which names the
-path: `../`, which climbs above the root; an absolute path outside every root;
-a symbolic link, which points out of its root or which is an absolute path
-(even when it points inside). For `include` and `wrapper` the error names also
-the template file and the line.
+Template files and compiled files are read and written only inside the roots,
+given to [New]. A path, which goes out of them, is an error, which names the
+path: `../`, which climbs above the root; a symbolic link, which points out of
+its root or which is an absolute path (even when it points inside). For
+`include` and `wrapper` the error names also the template file and the line.
 
 `../` never leaves the root, in which the file is looked for: `partials/../menu`
 is allowed, because it stays in the root, but `../common/menu` is an error. To
@@ -249,9 +383,16 @@ with the same name from another root and would hide the mistake. So is every
 other error: a folder, which cannot be read, or a part of the path, which is a
 file and not a folder.
 
-An absolute path is compared with the roots by its letters. Give it as the
-root was given: a path, in which the symbolic links are resolved (for example
-by [filepath.EvalSymlinks]), is not inside a root, given through them.
+A root can be an absolute or a relative path, but a template is always given by
+its path in a root, also in `include`, `wrapper` and Exec:
+
+	tpls.Exec(w, "partials/form", stash)     // partials/form.htm in the first root, which has it
+	tpls.Exec(w, "partials/form.htm", stash) // the same
+
+	${include partials/field} in partials/form.htm, and not ${include field}
+
+An absolute path of a template is an error, also when it is inside a root. So
+is `/partials/form`: the slash at the start does not mean the root.
 
 Give the roots from the most specific to the most common. For the site слово.бг
 with the theme winter:
@@ -275,7 +416,7 @@ includes the menu of the theme. The last root has everything else.
 Each site has its own Gledki instance and one Gledki serves one site. See the
 example New (ManySites). You keep them by the name of the site, which the
 program knows, and not by the Host of the request: a visitor can send any Host.
-Do not change Gledki.Roots, while templates are executed.
+The roots cannot be changed after New.
 
 The compiled files are written in the first root, and its missing folders are
 made: for слово.бг the common `page.htm` is compiled to
@@ -339,8 +480,8 @@ An argument is one of:
 
 Nothing else is allowed: no operators (a minus right before a number is
 part of the number) and no characters ('a'). The logic stays in Go; the
-template only calls. The tag content is parsed with [go/parser.ParseExpr] once,
-when the template is compiled; a wrong call of a builtin is a compile error
+template only calls. The tag content is parsed as a Go expression once, when
+the template is compiled; a wrong call of a builtin is a compile error
 with the template file and the line, and a call of an unknown function stays a
 placeholder and is logged as a warning. When the template is executed, the
 stash wins: if it has a key equal to the tag content, its value is written to
@@ -393,7 +534,7 @@ Then \<b>${user.FirstName}\</b> writes \<b>Ana\</b>, and
 ${If(user.Enabled, user.FirstName)} writes Ana.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
-with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
+as a Go expression, so the names are Go identifiers (потребител.Име
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
 ${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
@@ -441,7 +582,7 @@ Get passes it to a function as a value, without running it.
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
-[Gledki.Ext], for example ".X.htm".
+the extension, given to [New], for example ".X.htm".
 
 The value is taken in this order, when the tag is written or when the call
 runs:
@@ -807,12 +948,13 @@ fasttemplate does not have it either:
 stavki does. This is how Gledki started to evolve.
 
 [fasttemplate]: https://pkg.go.dev/github.com/valyala/fasttemplate
-[Gledki.Exec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Exec
 [TagFunc]: https://pkg.go.dev/github.com/kberov/gledki#TagFunc
+[Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
+[Gledki]: https://pkg.go.dev/github.com/kberov/gledki#Gledki
+[Gledki.Exec]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Exec
 [Gledki.Stash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Stash
 [Gledki.MergeStash]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.MergeStash
 [Gledki.Execute]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Execute
-[stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [text/template]: https://pkg.go.dev/text/template
 [go/parser.ParseExpr]: https://pkg.go.dev/go/parser#ParseExpr
 [CacheTemplates]: https://pkg.go.dev/github.com/kberov/gledki#CacheTemplates
@@ -823,11 +965,10 @@ stavki does. This is how Gledki started to evolve.
 [Each]: https://pkg.go.dev/github.com/kberov/gledki#Each
 [Deferred]: https://pkg.go.dev/github.com/kberov/gledki#Deferred
 [SetDeep]: https://pkg.go.dev/github.com/kberov/gledki#SetDeep
-[Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
-[Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
-[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [New]: https://pkg.go.dev/github.com/kberov/gledki#New
+[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [github.com/kberov/gledki/stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki
+[stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [io.Writer]: https://pkg.go.dev/io#Writer
 [stavki.ToHTML]: https://pkg.go.dev/github.com/kberov/gledki/stavki#ToHTML
 [examples of stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki#pkg-examples
@@ -837,12 +978,9 @@ stavki does. This is how Gledki started to evolve.
 [stavki.Set]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Set
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
-[filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
 [Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
-[Func]: https://pkg.go.dev/github.com/kberov/gledki#Func
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
-[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [https://kro.run]: https://kro.run
 [stavki.DeepLimit]: https://pkg.go.dev/github.com/kberov/gledki/stavki#DeepLimit
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
@@ -862,12 +1000,9 @@ if err != nil {
 }
 fmt.Printf(`A gledki object properties:
 	Stash: %#v
-	Ext: %#v
-	Tags: %#v
 	IncludeLimit: %d (default)
 	Logger: %T from "github.com/labstack/gommon/log"
-`, tpls.Stash, tpls.Ext,
-	tpls.Tags, tpls.IncludeLimit, tpls.Logger)
+`, tpls.Stash, tpls.IncludeLimit, tpls.Logger)
 ```
 
 Output:
@@ -875,8 +1010,6 @@ Output:
 ```text
 A gledki object properties:
 	Stash: map[string]interface {}{}
-	Ext: ".htm"
-	Tags: [2]string{"${", "}"}
 	IncludeLimit: 4 (default)
 	Logger: *log.Logger from "github.com/labstack/gommon/log"
 ```
@@ -918,7 +1051,7 @@ tpls.MergeStash(gl.Stash{
 		// tmpls.Stash entries and even the entire Stash can be modified
 		// from within tmpls.TagFunc
 		tpls.Stash["generator"] = "Something"
-		return w.Write([]byte("<p>Some complex callculations to construct the body.</p>"))
+		return w.Write([]byte("<p>Some complex calculations to construct the body.</p>"))
 	}),
 })
 
@@ -941,7 +1074,7 @@ Output:
         <header><h1>Hello</h1></header>
         <h1>Hello</h1>
         <section>
-            <p>Some complex callculations to construct the body.</p>
+            <p>Some complex calculations to construct the body.</p>
             <p>Changed generator to "Something".</p>
         </section>
         <footer>Тази страница бе създадена с Something.</footer>
@@ -966,7 +1099,7 @@ stash["body"] = gl.TagFunc(func(w io.Writer, _ string) (int, error) {
 	// Entries of the stash of this execution can be changed from within
 	// a TagFunc.
 	stash["generator"] = "Something"
-	return w.Write([]byte("<p>Some complex callculations to construct the body.</p>"))
+	return w.Write([]byte("<p>Some complex calculations to construct the body.</p>"))
 })
 
 // See used templates in testdata/tpls.
@@ -987,7 +1120,7 @@ Output:
         <header><h1>Hello</h1></header>
         <h1>Hello</h1>
         <section>
-            <p>Some complex callculations to construct the body.</p>
+            <p>Some complex calculations to construct the body.</p>
             <p>Changed generator to "Something".</p>
         </section>
         <footer>Тази страница бе създадена с Something.</footer>

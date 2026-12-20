@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -167,7 +166,7 @@ var errStale = errors.New("made from other template files")
 
 // checkSources returns an error wrapping [errStale], when one of the source
 // files `sources` of a compiled file in the folder `dir` is different now:
-// another file is found with its name in the [Gledki.Roots], its time or its
+// another file is found with its name in the roots, its time or its
 // size is different, or it is missing. The first source must be the main
 // template file `fullPath`, whose FileInfo `info` is already known.
 //
@@ -188,10 +187,11 @@ func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []
 	for i, s := range sources {
 		path, found, current := filepath.Join(dir, s.path), fullPath, info
 		if i > 0 {
-			var err error
-			if found, current, err = t.findInfo(s.name); err != nil {
+			root, name, foundInfo, err := t.findFile(s.name)
+			if err != nil {
 				return fmt.Errorf("%w: %w", errStale, err)
 			}
+			found, current = filepath.Join(root.Name(), name), foundInfo
 		}
 		if found != path || !current.ModTime().Equal(s.modTime) || current.Size() != s.size {
 			return fmt.Errorf("template %s: %w", s.path, errStale)
@@ -200,10 +200,10 @@ func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []
 	return nil
 }
 
-// compiledFile returns the place of the compiled file of the template file
-// `fullPath`: the first of the [Gledki.Roots] and the path in it. It is the path
-// of the template file in its own root with [CompiledSuffix], for example
-// winter/page.htmc for common/page.htm, when the roots are winter and common.
+// compiledFile returns the path of the compiled file of the template file
+// `name` (its name in the roots): the same name with [CompiledSuffix] in the
+// first root, for example winter/page.htmc for common/page.htm, when the roots
+// are winter and common.
 //
 // Why in the first root and not next to the template file: the compiled text
 // depends on all the roots, because an included file is looked for in all of
@@ -211,11 +211,6 @@ func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []
 // compiled texts from the same page.htm, and next to it each would replace the
 // file of the other. The first root is the own folder of the site (see Roots in
 // the package documentation).
-func (t *Gledki) compiledFile(fullPath string) (*os.Root, string, error) {
-	_, rel, ok := t.deepestRoot(fullPath)
-	if !ok {
-		return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
-	}
-	r, err := t.openRoot(absRoot(t.Roots[0]))
-	return r, rel + CompiledSuffix, err
+func (t *Gledki) compiledFile(name string) string {
+	return filepath.Join(t.roots[0].Name(), name+CompiledSuffix)
 }

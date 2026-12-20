@@ -19,24 +19,24 @@ func TestExecuteKeepsParsedTemplate(t *testing.T) {
 	if got := execute(t, tpls, "page", Stash{"title": "A"}); got != "<p>A</p>" {
 		t.Fatalf("got %q", got)
 	}
-	fullPath := fullPathOf(t, tpls, "page")
-	compiledT1, ok := tpls.compiled.load(fullPath)
+	name := "page" + filesExt
+	compiledT1, ok := tpls.compiled.load(name)
 	if !ok || compiledT1.steps == nil {
 		t.Fatalf("no parsed template in memory: %v %#v", ok, compiledT1)
 	}
 	if got := execute(t, tpls, "page", Stash{"title": "B"}); got != "<p>B</p>" {
 		t.Fatalf("got %q", got)
 	}
-	if compiledT2, _ := tpls.compiled.load(fullPath); compiledT1 != compiledT2 {
+	if compiledT2, _ := tpls.compiled.load(name); compiledT1 != compiledT2 {
 		t.Fatal("the parsed template must be reused")
 	}
 	// Forget it in memory, also by its name, so it is read from the file.
-	tpls.compiled.delete(fullPath)
+	tpls.compiled.delete(name)
 	tpls.byName.m.Store(nil)
 	if got := execute(t, tpls, "page", Stash{"title": "C"}); got != "<p>C</p>" {
 		t.Fatalf("from the compiled file: got %q", got)
 	}
-	if compiledT3, ok := tpls.compiled.load(fullPath); !ok || compiledT3.steps == nil {
+	if compiledT3, ok := tpls.compiled.load(name); !ok || compiledT3.steps == nil {
 		t.Fatal("the compiled file must be parsed and kept in memory")
 	}
 }
@@ -71,7 +71,7 @@ func TestCompileUnclosedTag(t *testing.T) {
 		out.String() != "Price 1\n<script>var a = \"${\";</script>" {
 		t.Fatalf("Exec: got %q, %v", out.String(), err)
 	}
-	if compiledT, ok := tpls.compiled.load(fullPathOf(t, tpls, "page")); !ok || !compiledT.unclosed {
+	if compiledT, ok := tpls.compiled.load("page" + filesExt); !ok || !compiledT.unclosed {
 		t.Fatal("the compiled template with an unclosed tag must be kept in memory")
 	}
 	if msg := panicMessage(func() { tpls.MustCompile("page") }); !strings.Contains(msg, "page.htm, line 2") {
@@ -109,7 +109,7 @@ func TestCompileBrokenCompiledFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, text, ok := parseHeader(tpls.Tags, string(data)); !ok || text != "<p>${title}</p>" {
+	if _, text, ok := parseHeader(tpls.tags, string(data)); !ok || text != "<p>${title}</p>" {
 		t.Fatalf("the compiled file must be overwritten, got %q", data)
 	}
 }
@@ -152,7 +152,7 @@ func TestExecuteCacheTemplatesFalse(t *testing.T) {
 	if got := execute(t, tpls, "page", Stash{}); got != "A 2" {
 		t.Fatalf("got %q", got)
 	}
-	if _, ok := tpls.compiled.load(fullPathOf(t, tpls, "page")); ok {
+	if _, ok := tpls.compiled.load("page" + filesExt); ok {
 		t.Fatal("nothing must be kept in memory")
 	}
 }

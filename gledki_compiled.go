@@ -33,40 +33,41 @@ type compiledTemplate struct {
 	tagErr error
 }
 
-// compiledMap keeps the compiled templates by the full path of their template
-// files. Like [filesMap] it keeps the entries in a [sync.Map], because one
-// [Gledki] instance is often used by many goroutines at the same time, and
-// every entry is written once and then only read. The zero value is ready for
-// use. Do not copy a compiledMap after first use.
+// compiledMap keeps the compiled templates by the names of their template
+// files in the roots (see [Gledki.inRoots]). Like [filesMap] it keeps the
+// entries in a [sync.Map], because one [Gledki] instance is often used by many
+// goroutines at the same time, and every entry is written once and then only
+// read. The zero value is ready for use. Do not copy a compiledMap after first
+// use.
 type compiledMap struct {
 	m sync.Map
 }
 
-// load returns the compiled template stored for `path` and true, or nil and
+// load returns the compiled template stored for `name` and true, or nil and
 // false if nothing is stored for it.
-func (c *compiledMap) load(path string) (*compiledTemplate, bool) {
-	compiledT, ok := c.m.Load(path)
+func (c *compiledMap) load(name string) (*compiledTemplate, bool) {
+	compiledT, ok := c.m.Load(name)
 	if !ok {
 		return nil, false
 	}
 	return compiledT.(*compiledTemplate), true
 }
 
-// store keeps `compiledT` as the compiled template for `path`.
-func (c *compiledMap) store(path string, compiledT *compiledTemplate) {
-	c.m.Store(path, compiledT)
+// store keeps `compiledT` as the compiled template for `name`.
+func (c *compiledMap) store(name string, compiledT *compiledTemplate) {
+	c.m.Store(name, compiledT)
 }
 
-// delete forgets the compiled template for `path`.
-func (c *compiledMap) delete(path string) {
-	c.m.Delete(path)
+// delete forgets the compiled template for `name`.
+func (c *compiledMap) delete(name string) {
+	c.m.Delete(name)
 }
 
-// parse cuts the compiled text `text` into steps with the [Gledki.Tags] of
+// parse cuts the compiled text `text` into steps with the delimiters of
 // this instance (see [cut]) and returns both as a compiled template.
 func (t *Gledki) parse(text string) *compiledTemplate {
 	compiledT := &compiledTemplate{text: text}
-	compiledT.steps, compiledT.unclosed, compiledT.callErr = cut(text, t.Tags[0], t.Tags[1])
+	compiledT.steps, compiledT.unclosed, compiledT.callErr = cut(text, t.tags[0], t.tags[1])
 	return compiledT
 }
 
@@ -97,7 +98,7 @@ func (tCheck *tagCheck) check(t *Gledki, fullPath, text string) {
 	if tCheck.err != nil {
 		return
 	}
-	start, end := t.Tags[0], t.Tags[1]
+	start, end := t.tags[0], t.tags[1]
 	for offset := 0; ; {
 		i := strings.Index(text[offset:], start)
 		if i < 0 {
