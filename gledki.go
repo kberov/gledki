@@ -286,10 +286,10 @@ The documentation uses these words for the different notions of a template:
     `include` replaced by the texts of their files, and without comments. Only
     the placeholders are left in it. [Gledki.Compile] returns it.
   - compiled file: the file with the compiled text, for example `view.htmc`
-    (see [CompiledSuffix]). It is in the first of the roots, in the
-    same folder as the template file in its own root. It is made again, when
-    one of the template files it was made from is changed, so it never has to
-    be deleted.
+    (see [CompiledSuffix]). It is in the first of the roots, under the same
+    name as the template file: `partials/form.htmc` for `partials/form.htm`
+    from any root. It is made again, when one of the template files it was made
+    from is changed, so it never has to be deleted.
   - parsed template: the compiled text, cut once into pieces of text and tags,
     so that executing it only writes the output.
   - compiled template: the compiled text and its parsed template, kept in
@@ -927,18 +927,20 @@ type TagFunc = stavki.TagFunc
 // the size of the text in it (see [sourceFile]). With the time of the file now
 // and an older text from memory the compiled file would never be made again.
 type loadedFile struct {
-	text string
-	info fs.FileInfo
+	text     string
+	info     fs.FileInfo
+	fullPath string // the root and the name of the file in it
 }
 
-// filesMap keeps the read files by their full path (full path =>
-// [loadedFile]). One [Gledki] instance is often used by many goroutines at the same
-// time (for example one per HTTP request), and the first requests may load or
-// compile the same template at the same moment. A plain map would be changed
-// and read by them at the same time (a data race). So filesMap keeps the
-// entries in a [sync.Map], which is safe for this. Every entry is written once
-// and then only read – the case for which sync.Map is made. The zero value is
-// ready for use. Do not copy a filesMap after first use.
+// filesMap keeps the read files by their name in the roots (see
+// [Gledki.inRoots]) and by the names, with which [Gledki.LoadFile] was
+// called. One [Gledki] instance is often used by many goroutines at
+// the same time (for example one per HTTP request), and the first requests may
+// load or compile the same template at the same moment. A plain map would be
+// changed and read by them at the same time (a data race). So filesMap keeps
+// the entries in a [sync.Map], which is safe for this. Every entry is written
+// once and then only read – the case for which sync.Map is made. The zero
+// value is ready for use. Do not copy a filesMap after first use.
 type filesMap struct {
 	m sync.Map
 }
@@ -974,9 +976,10 @@ type Gledki struct {
 	// Gledki, so it cannot be used by many of them at the same time. Pass a
 	// Stash to [Gledki.Exec] instead. Removed in v0.8.0.
 	Stash Stash
-	// full path => the read file
+	// the read files by their name in the roots and by the names, given to
+	// LoadFile
 	files filesMap
-	// compiled and parsed templates
+	// compiled and parsed templates by the names of their files in the roots
 	compiled compiledMap
 	// byName are the compiled templates by the name given to Exec
 	byName namedCache
@@ -989,8 +992,8 @@ type Gledki struct {
 	//
 	// Why an os.Root: it opens a file only inside its folder. It follows a
 	// symbolic link step by step and refuses one, which goes out, which no
-	// check of the path alone can see. The garbage collector closes the roots
-	// together with their Gledki.
+	// check of the letters of the path can see. The garbage collector closes
+	// the roots together with their Gledki.
 	roots []*os.Root
 	// The pair of delimiters, for example "${" and "}".
 	tags [2]string
@@ -1004,14 +1007,6 @@ type Gledki struct {
 	IncludeLimit int
 	// Any logger defining Debug, Error, Info, Warn... See [Logger].
 	Logger Logger
-	// fullPaths remembers, for each template path passed to findFile, the
-	// full path of the file which findFile found on disk. The next time the
-	// same template is needed, its full path is taken from here, without
-	// checking the disk again. A [sync.Map] is used, because one Gledki
-	// instance is often used by many goroutines at the same time (for example
-	// one per HTTP request), and because every entry is written once and then
-	// only read – the case for which sync.Map is made.
-	fullPaths sync.Map
 }
 
 const defaultLogHeader = `${prefix}:${level}:${short_file}:${line}`
@@ -1025,10 +1020,10 @@ var spf = fmt.Sprintf
 // that every change in a template file is seen without restarting the
 // application. Then [Gledki.Compile] compiles the template file every time: it
 // does not take the compiled template from memory or the compiled text from
-// the compiled file (see [CompiledSuffix]) and does not store them there;
-// [Gledki.LoadFile] reads the template file every time; and the full paths of the template files are not
-// remembered. Set it once, before the first template is compiled, and do not
-// change it while templates are compiled in other goroutines.
+// the compiled file (see [CompiledSuffix]) and does not store them there; and
+// [Gledki.LoadFile] looks for the template file and reads it every time.  Set
+// it once, before the first template is compiled, and do not change it while
+// templates are compiled in other goroutines.
 var CacheTemplates = true
 
 /*
@@ -1202,31 +1197,25 @@ func (t *Gledki) compileFile(path string) (compiledT *compiledTemplate, err erro
 	if !builtinsRead.Load() {
 		builtinsRead.Store(true)
 	}
-	name := path
-	var info fs.FileInfo
-	if path, info, err = t.findInfo(path); err != nil {
-		return nil, err
-	}
-	if CacheTemplates {
-		if compiledT, err = t.loadCompiled(path, info); err == nil {
-			t.byName.store(name, compiledT)
-			return compiledT, nil
-		}
-	}
-	// t.Logger.Debugf("compile('%s')", path)
-
-	file, err := t.loadFound(path)
+	root, name, info, err := t.findFile(path)
 	if err != nil {
 		return nil, err
 	}
-	r, compiled, err := t.compiledFile(path)
+	fullPath := filepath.Join(root.Name(), name)
+	if CacheTemplates {
+		if compiledT, err = t.loadCompiled(name, fullPath, info); err == nil {
+			t.byName.store(path, compiledT)
+			return compiledT, nil
+		}
+	}
+	_, file, err := t.loadFile(name)
 	if err != nil {
 		return nil, err
 	}
 	tCheck := &tagCheck{}
-	sources := &sourceList{dir: filepath.Dir(filepath.Join(r.Name(), compiled))}
-	sources.add(name, path, file.info)
-	text, err := t.preprocess(path, file.text, 0, tCheck, sources)
+	sources := &sourceList{dir: filepath.Dir(t.compiledFile(name))}
+	sources.add(path, fullPath, file.info)
+	text, err := t.preprocess(fullPath, file.text, 0, tCheck, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -1234,97 +1223,87 @@ func (t *Gledki) compileFile(path string) (compiledT *compiledTemplate, err erro
 	compiledT.tagErr = tCheck.err
 	if compiledT.unclosed && compiledT.tagErr == nil {
 		compiledT.tagErr = fmt.Errorf(
-			"template file %s: start delimiter %q without end delimiter", path, t.tags[0])
+			"template file %s: start delimiter %q without end delimiter", fullPath, t.tags[0])
 	}
 	if compiledT.tagErr != nil {
 		t.Logger.Warn(compiledT.tagErr)
 	}
 	if CacheTemplates {
-		t.compiled.store(path, compiledT)
-		if err := t.storeCompiled(path, text, sources.list); err != nil {
+		t.compiled.store(name, compiledT)
+		if err := t.storeCompiled(name, text, sources.list); err != nil {
 			// The page is still shown: a compiled file, which cannot be
 			// written, only makes the next process compile it again.
-			t.Logger.Warnf("compiled file %s: %v", filepath.Join(r.Name(), compiled), err)
+			t.Logger.Warnf("compiled file %s: %v", t.compiledFile(name), err)
 		}
-		t.byName.store(name, compiledT)
+		t.byName.store(path, compiledT)
 	}
 	return compiledT, nil
 }
 
-// loadCompiled returns the compiled template of the template file `fullPath`
-// with a nil error. It takes it from memory, if it is there. Otherwise it
-// reads the compiled file (see [Gledki.compiledFile]), checks with
-// [Gledki.checkSources] that its template files are the same as when it was
-// written (`info` is the FileInfo of the template file), parses its
-// compiled text into a parsed template and keeps both in memory for the next
-// call. If the compiled file cannot be read (also when it is outside the
-// roots), has no header, was made from other template files or its
-// compiled text cannot be parsed, it returns nil and the error.
-func (t *Gledki) loadCompiled(fullPath string, info fs.FileInfo) (*compiledTemplate, error) {
-	if compiledT, ok := t.compiled.load(fullPath); ok {
+// loadCompiled returns the compiled template of the template file `fullPath`,
+// whose name in the roots is `name`, with a nil error. It takes it from
+// memory, if it is there. Otherwise it reads the compiled file (see
+// [Gledki.compiledFile]), checks with [Gledki.checkSources] that its template
+// files are the same as when it was written (`info` is the FileInfo of the
+// template file), parses its compiled text into a parsed template and keeps
+// both in memory for the next call. If the compiled file cannot be read (also
+// when it is outside the roots), has no header, was made from other template
+// files or its compiled text cannot be parsed, it returns nil and the error.
+func (t *Gledki) loadCompiled(name, fullPath string, info fs.FileInfo) (*compiledTemplate, error) {
+	if compiledT, ok := t.compiled.load(name); ok {
 		return compiledT, nil
 	}
-	// t.Logger.Debugf("loadCompiled('%s')", fullPath)
-	r, rel, err := t.compiledFile(fullPath)
+	data, err := t.roots[0].ReadFile(name + CompiledSuffix)
 	if err != nil {
 		return nil, fmt.Errorf("compiled file: %w", err)
 	}
-	data, err := r.ReadFile(rel)
-	if err != nil {
-		return nil, fmt.Errorf("compiled file: %w", err)
-	}
-	name := filepath.Join(r.Name(), rel)
+	compiled := t.compiledFile(name)
 	sources, text, ok := parseHeader(t.tags, string(data))
 	if !ok {
-		return nil, fmt.Errorf("compiled file %s: no header of version %d", name, compiledVersion)
+		return nil, fmt.Errorf("compiled file %s: no header of version %d", compiled, compiledVersion)
 	}
-	if err = t.checkSources(filepath.Dir(name), fullPath, info, sources); err != nil {
-		return nil, fmt.Errorf("compiled file %s: %w", name, err)
+	if err = t.checkSources(filepath.Dir(compiled), fullPath, info, sources); err != nil {
+		return nil, fmt.Errorf("compiled file %s: %w", compiled, err)
 	}
 	compiledT := t.parse(text)
 	if compiledT.unclosed {
 		// Compile it again from the template files, so that the template
 		// file with the start delimiter without an end delimiter is reported.
 		return nil, fmt.Errorf(
-			"compiled file %s: start delimiter %q without end delimiter", name, t.tags[0])
+			"compiled file %s: start delimiter %q without end delimiter", compiled, t.tags[0])
 	}
 	if compiledT.callErr != nil {
 		// Compile it again from the template files, so that the wrong call
 		// is reported with the template file and the line.
-		return nil, fmt.Errorf("compiled file %s: %w", name, compiledT.callErr)
+		return nil, fmt.Errorf("compiled file %s: %w", compiled, compiledT.callErr)
 	}
-	t.compiled.store(fullPath, compiledT)
+	t.compiled.store(name, compiledT)
 	return compiledT, nil
 }
 
 // storeCompiled writes the header with the template files `sources` and the
-// compiled text `text` to the compiled file of the template file `fullPath`
-// (see [Gledki.compiledFile]). It returns an error, if the compiled file
+// compiled text `text` to the compiled file of the template file `name` (see
+// [Gledki.compiledFile]). It returns an error, if the compiled file
 // cannot be written, also when it would be outside the roots.
 //
-// The file is replaced at once (atomically): the content is first written to a new
-// temporary file in the same directory, and then the temporary file is renamed
-// to the compiled file. Writing straight into the compiled file would first
-// empty it and then fill it. Another goroutine, which reads the compiled file
-// in between (for example while serving another of the first requests after
-// the start of the application), would get an empty template without an
+// The file is replaced at once (atomically): the content is first written to a
+// new temporary file in the same directory, and then the temporary file is
+// renamed to the compiled file. Writing straight into the compiled file would
+// first empty it and then fill it. Another goroutine, which reads the compiled
+// file in between (for example while serving another of the first requests
+// after the start of the application), would get an empty template without an
 // error and would render an empty page. A rename never shows a half written
 // file: a reader gets either the old file or the new one. The name of the
 // temporary file also ends with the extension of the compiled files, so
 // cleaning them (for example `rm *.htmc`) removes a temporary file, which was
-// left after a crash, too.
-// TODO: Decide whether the file has to contain also a private stash of the
-// template (for example as a gob).
-func (t *Gledki) storeCompiled(fullPath, text string, sources []sourceFile) error {
-	// t.Logger.Debugf("storeCompiled('%s')", fullPath)
+// left after a crash, too.  TODO: Decide whether the file has to contain also
+// a private stash of the template (for example as a gob).
+func (t *Gledki) storeCompiled(name, text string, sources []sourceFile) error {
 	header, err := formatHeader(t.tags, sources)
 	if err != nil {
 		return err
 	}
-	r, rel, err := t.compiledFile(fullPath)
-	if err != nil {
-		return err
-	}
+	r, rel := t.roots[0], name+CompiledSuffix
 	dir, name := filepath.Split(rel)
 	if dir != "" {
 		// The template file may be in a folder, which the first root does not
@@ -1370,21 +1349,27 @@ func (t *Gledki) Execute(w io.Writer, path string) (int64, error) {
 	return t.Exec(w, path, t.Stash)
 }
 
-// loadFiles walks the paths in roots and loads each template file
-// (a file with the extension, given to [New]).
+// loadFiles reads every template file (a file with the extension, given to
+// [New]) in every root. A file with the same name in a later root is read
+// too, so that a symbolic link out of its root is an error, but the file of
+// the first root is kept, as when a file is looked for (see [Gledki.findFile]).
 func (t *Gledki) loadFiles() error {
 	for _, root := range t.roots {
-		// With the separator at the end WalkDir goes also into a root, which is
-		// a symbolic link.
-		if err := filepath.WalkDir(root.Name()+string(filepath.Separator),
-			func(path string, _ fs.DirEntry, err error) error {
-				if strings.HasSuffix(path, t.ext) {
-					if _, err = t.loadFound(path); err != nil {
-						return err
-					}
-				}
+		err := fs.WalkDir(root.FS(), ".", func(path string, _ fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(path, t.ext) {
 				return err
-			}); err != nil {
+			}
+			name := filepath.FromSlash(path)
+			file, err := t.readFile(root, name)
+			if err != nil {
+				return err
+			}
+			if _, ok := t.files.load(name); !ok && CacheTemplates {
+				t.files.store(name, file)
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}
@@ -1404,46 +1389,48 @@ func (t *Gledki) LoadFile(path string) (string, error) {
 // loadFile does the work of [Gledki.LoadFile] and returns the full path of the
 // template file `path` and the file with its [fs.FileInfo] from the time, when
 // its text was read.
+//
+// When [CacheTemplates] is true, the file is taken from memory, if it was read
+// before, and the disk is not touched: first by `path`, as it is given, then
+// by its name in the roots, for example form.htm for form or
+// partials/../form. A read file is kept under both. A file, which was not
+// found, is looked for again the next time.
 func (t *Gledki) loadFile(path string) (string, loadedFile, error) {
-	fullPath, err := t.findFile(path)
-	if err != nil {
-		return "", loadedFile{}, err
-	}
-	file, err := t.loadFound(fullPath)
-	if err != nil {
-		return "", loadedFile{}, err
-	}
-	return fullPath, file, nil
-}
-
-// loadFound returns the template file with the full path `fullPath`, which is
-// already found in a root: from memory, if [CacheTemplates] is true and the
-// file was loaded before, or from disk.
-func (t *Gledki) loadFound(fullPath string) (loadedFile, error) {
-	if CacheTemplates {
-		if file, ok := t.files.load(fullPath); ok && file.text != `` {
-			return file, nil
+	if !CacheTemplates {
+		root, name, _, err := t.findFile(path)
+		if err != nil {
+			return "", loadedFile{}, err
 		}
+		file, err := t.readFile(root, name)
+		return file.fullPath, file, err
 	}
-	file, err := t.readFile(fullPath)
+	if file, ok := t.files.load(path); ok {
+		return file.fullPath, file, nil
+	}
+	name, err := t.inRoots(path)
 	if err != nil {
-		return loadedFile{}, err
+		return "", loadedFile{}, err
 	}
-	if CacheTemplates {
-		t.files.store(fullPath, file)
+	file, ok := t.files.load(name)
+	if !ok {
+		root, _, _, err := t.findFile(name)
+		if err != nil {
+			return "", loadedFile{}, err
+		}
+		if file, err = t.readFile(root, name); err != nil {
+			return "", loadedFile{}, err
+		}
+		t.files.store(name, file)
 	}
-	return file, nil
+	t.files.store(path, file)
+	return file.fullPath, file, nil
 }
 
-// readFile reads the template file `fullPath` from disk. Its [fs.FileInfo] is
-// taken before the text: if the file is changed meanwhile, the next process
-// sees another time and makes the compiled file again.
-func (t *Gledki) readFile(fullPath string) (file loadedFile, err error) {
-	r, rel, ok := t.deepestRoot(fullPath)
-	if !ok {
-		return loadedFile{}, fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
-	}
-	f, err := r.Open(rel)
+// readFile reads the template file `name` in the root `root`. Its
+// [fs.FileInfo] is taken before the text: if the file is changed meanwhile,
+// the next process sees another time and makes the compiled file again.
+func (t *Gledki) readFile(root *os.Root, name string) (file loadedFile, err error) {
+	f, err := root.Open(name)
 	if err != nil {
 		return loadedFile{}, err
 	}
@@ -1456,7 +1443,7 @@ func (t *Gledki) readFile(fullPath string) (file loadedFile, err error) {
 	if err != nil {
 		return loadedFile{}, err
 	}
-	return loadedFile{text: string(data), info: info}, nil
+	return loadedFile{text: string(data), info: info, fullPath: filepath.Join(root.Name(), name)}, nil
 }
 
 /*

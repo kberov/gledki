@@ -133,7 +133,7 @@ func TestExecute(t *testing.T) {
 	}
 
 	// Delete from t.compiled to load it from disk so this corner is covered too.
-	tpls.compiled.delete(fullPathOf(t, tpls, "view"))
+	tpls.compiled.delete("view" + filesExt)
 	out.Reset()
 	_, _ = tpls.Execute(&out, "view")
 	outstr = out.String()
@@ -409,56 +409,54 @@ func expectPanic(t *testing.T, f func()) {
 	f()
 }
 
-func TestFindFileRemembers(t *testing.T) {
+// TestLoadFileRemembers checks that LoadFile remembers a read file, but not a
+// missing one, and remembers nothing, when CacheTemplates is false.
+func TestLoadFileRemembers(t *testing.T) {
 	root := t.TempDir()
-	file := filepath.Join(root, "card"+filesExt)
-	if err := os.WriteFile(file, []byte("card"), 0o600); err != nil {
-		t.Fatal(err)
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name+filesExt), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(name string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(root, name+filesExt)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tpls, err := New([]string{root}, filesExt, tagsPair, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	if got := fullPathOf(t, tpls, "card"); got != file {
-		t.Fatalf("first call: want %q, got %q", file, got)
+	// A read file is remembered: removed from disk, it is still loaded.
+	write("card")
+	if text, err := tpls.LoadFile("card"); err != nil || text != "card" {
+		t.Fatalf("first call: got %q, %v", text, err)
 	}
-	// The file is removed from disk, but its full path was remembered, so
-	// the disk is not checked again.
-	if err = os.Remove(file); err != nil {
-		t.Fatal(err)
+	remove("card")
+	for _, name := range []string{"card", "card" + filesExt, "partials/../card"} {
+		if text, err := tpls.LoadFile(name); err != nil || text != "card" {
+			t.Fatalf("remembered as %s: got %q, %v", name, text, err)
+		}
 	}
-	if got := fullPathOf(t, tpls, "card"); got != file {
-		t.Fatalf("remembered: want %q, got %q", file, got)
-	}
-
-	// A path, for which no file was found, is not remembered: a file, created
-	// later, is found.
-	later := filepath.Join(root, "later"+filesExt)
-	if _, err = tpls.findFile("later"); !errors.Is(err, fs.ErrNotExist) {
+	// A missing file is not remembered: created later, it is found.
+	if _, err = tpls.LoadFile("later"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing file: want fs.ErrNotExist, got %v", err)
 	}
-	if err = os.WriteFile(later, []byte("later"), 0o600); err != nil {
-		t.Fatal(err)
+	write("later")
+	if text, err := tpls.LoadFile("later"); err != nil || text != "later" {
+		t.Fatalf("created later: got %q, %v", text, err)
 	}
-	if got := fullPathOf(t, tpls, "later"); got != later {
-		t.Fatalf("created later: want %q, got %q", later, got)
-	}
-
 	// With CacheTemplates false nothing is remembered.
 	CacheTemplates = false
 	t.Cleanup(func() { CacheTemplates = true })
-	nocache := filepath.Join(root, "nocache"+filesExt)
-	if err = os.WriteFile(nocache, []byte("nocache"), 0o600); err != nil {
-		t.Fatal(err)
+	write("nocache")
+	if text, err := tpls.LoadFile("nocache"); err != nil || text != "nocache" {
+		t.Fatalf("no cache: got %q, %v", text, err)
 	}
-	if got := fullPathOf(t, tpls, "nocache"); got != nocache {
-		t.Fatalf("no cache: want %q, got %q", nocache, got)
-	}
-	if err = os.Remove(nocache); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = tpls.findFile("nocache"); !errors.Is(err, fs.ErrNotExist) {
+	remove("nocache")
+	if _, err = tpls.LoadFile("nocache"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("no cache, removed: want fs.ErrNotExist, got %v", err)
 	}
 }
@@ -576,8 +574,15 @@ func TestStoreCompiledReplacesAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := []sourceFile{{modTime: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), size: 15, name: "card", path: "card" + filesExt}}
-	if err = tpls.storeCompiled(fullPath, "<p>${title}</p>", sources); err != nil {
+	sources := []sourceFile{
+		{
+			modTime: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC),
+			size:    15,
+			name:    "card",
+			path:    "card" + filesExt,
+		},
+	}
+	if err = tpls.storeCompiled("card"+filesExt, "<p>${title}</p>", sources); err != nil {
 		t.Fatal(err)
 	}
 

@@ -355,10 +355,10 @@ The documentation uses these words for the different notions of a template:
     `include` replaced by the texts of their files, and without comments. Only
     the placeholders are left in it. [Gledki.Compile] returns it.
   - compiled file: the file with the compiled text, for example `view.htmc`
-    (see [CompiledSuffix]). It is in the first of the roots, in the
-    same folder as the template file in its own root. It is made again, when
-    one of the template files it was made from is changed, so it never has to
-    be deleted.
+    (see [CompiledSuffix]). It is in the first of the roots, under the same
+    name as the template file: `partials/form.htmc` for `partials/form.htm`
+    from any root. It is made again, when one of the template files it was made
+    from is changed, so it never has to be deleted.
   - parsed template: the compiled text, cut once into pieces of text and tags,
     so that executing it only writes the output.
   - compiled template: the compiled text and its parsed template, kept in

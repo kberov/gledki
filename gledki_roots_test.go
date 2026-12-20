@@ -322,7 +322,7 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	fullPath := filepath.Join(dir, "tpl/sub/x.htm")
 	outside := filepath.Join(dir, "out/x.htm"+CompiledSuffix)
 
-	if err := tpls.storeCompiled(fullPath, "t", nil); err == nil {
+	if err := tpls.storeCompiled("sub/x.htm", "t", nil); err == nil {
 		t.Error("storeCompiled returned no error")
 	}
 	if matches, _ := filepath.Glob(filepath.Join(dir, "out", "*"+CompiledSuffix)); len(matches) > 0 {
@@ -332,7 +332,7 @@ func TestCompiledOnlyInRoots(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("stolen"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := tpls.loadCompiled(fullPath, nil); err == nil {
+	if c, err := tpls.loadCompiled("sub/x.htm", fullPath, nil); err == nil {
 		t.Errorf("loadCompiled read outside the root: %v", c)
 	}
 }
@@ -446,8 +446,9 @@ func TestRootInsideRoot(t *testing.T) {
 	}
 }
 
-// TestRootInsideLongRoot checks that the deepest root is found also when the
-// outer root is written with a longer path than the inner one.
+// TestRootInsideLongRoot checks that a file of an inner root, which is a
+// symbolic link out of the outer root, is read through the inner root, also
+// when the outer root is written with a longer path.
 func TestRootInsideLongRoot(t *testing.T) {
 	dir := makeTree(t, map[string]string{"common/x.htm": "X"}, map[string]string{"tpl/shared": "../common"})
 	outer := dir + strings.Repeat("/common/..", 3) + "/tpl"
@@ -468,22 +469,22 @@ func TestLoadFilesInLinkedRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tpls.files.load(filepath.Join(dir, "link/sub/x.htm")); !ok {
+	if _, ok := tpls.files.load(filepath.Join("sub", "x.htm")); !ok {
 		t.Fatal("link/sub/x.htm is not loaded")
 	}
 }
 
 // TestLoadFilesInAllRoots checks that New loads the template files of every
-// root, also a file, which has the same name as a file in an earlier root.
+// root and keeps for a name the file of the first root, which has it.
 func TestLoadFilesInAllRoots(t *testing.T) {
-	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/x.htm": "B"}, nil)
+	dir := makeTree(t, map[string]string{"a/x.htm": "A", "b/x.htm": "B", "b/y.htm": "Y"}, nil)
 	tpls, err := New([]string{filepath.Join(dir, "a"), filepath.Join(dir, "b")}, filesExt, tagsPair, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{"a/x.htm": "A", "b/x.htm": "B"} {
-		if file, ok := tpls.files.load(filepath.Join(dir, path)); !ok || file.text != want {
-			t.Errorf("%s: got %q, want %q", path, file.text, want)
+	for name, want := range map[string]string{"x.htm": "A", "y.htm": "Y"} {
+		if file, ok := tpls.files.load(name); !ok || file.text != want {
+			t.Errorf("%s: got %q, want %q", name, file.text, want)
 		}
 	}
 }

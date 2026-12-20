@@ -33,33 +33,34 @@ type compiledTemplate struct {
 	tagErr error
 }
 
-// compiledMap keeps the compiled templates by the full path of their template
-// files. Like [filesMap] it keeps the entries in a [sync.Map], because one
-// [Gledki] instance is often used by many goroutines at the same time, and
-// every entry is written once and then only read. The zero value is ready for
-// use. Do not copy a compiledMap after first use.
+// compiledMap keeps the compiled templates by the names of their template
+// files in the roots (see [Gledki.inRoots]). Like [filesMap] it keeps the
+// entries in a [sync.Map], because one [Gledki] instance is often used by many
+// goroutines at the same time, and every entry is written once and then only
+// read. The zero value is ready for use. Do not copy a compiledMap after first
+// use.
 type compiledMap struct {
 	m sync.Map
 }
 
-// load returns the compiled template stored for `path` and true, or nil and
+// load returns the compiled template stored for `name` and true, or nil and
 // false if nothing is stored for it.
-func (c *compiledMap) load(path string) (*compiledTemplate, bool) {
-	compiledT, ok := c.m.Load(path)
+func (c *compiledMap) load(name string) (*compiledTemplate, bool) {
+	compiledT, ok := c.m.Load(name)
 	if !ok {
 		return nil, false
 	}
 	return compiledT.(*compiledTemplate), true
 }
 
-// store keeps `compiledT` as the compiled template for `path`.
-func (c *compiledMap) store(path string, compiledT *compiledTemplate) {
-	c.m.Store(path, compiledT)
+// store keeps `compiledT` as the compiled template for `name`.
+func (c *compiledMap) store(name string, compiledT *compiledTemplate) {
+	c.m.Store(name, compiledT)
 }
 
-// delete forgets the compiled template for `path`.
-func (c *compiledMap) delete(path string) {
-	c.m.Delete(path)
+// delete forgets the compiled template for `name`.
+func (c *compiledMap) delete(name string) {
+	c.m.Delete(name)
 }
 
 // parse cuts the compiled text `text` into steps with the delimiters of
