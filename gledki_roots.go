@@ -12,57 +12,18 @@ import (
 )
 
 // errOutsideRoots is wrapped by the error for a path of a template, which
-// goes out of [Gledki.Roots].
+// goes out of the roots of its [Gledki].
 var errOutsideRoots = errors.New("outside the roots")
 
-// openRoot returns the [os.Root] of the root folder `dir`. It is opened
-// once and kept in [Gledki.openRoots].
-//
-// Why an os.Root: it opens a file only inside its folder. It follows a
-// symbolic link step by step and refuses one, which goes out, which no check
-// of the path alone can see. Why opened when needed, and not only in [New]: a
-// root may be added to Gledki.Roots after New. A root, which is not used any
-// more, is closed by the garbage collector together with its Gledki.
-func (t *Gledki) openRoot(dir string) (*os.Root, error) {
-	if r, ok := t.openRoots.Load(dir); ok {
-		return r.(*os.Root), nil
-	}
-	r, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	if old, loaded := t.openRoots.LoadOrStore(dir, r); loaded {
-		_ = r.Close()
-		return old.(*os.Root), nil
-	}
-	return r, nil
-}
+// errAbsolutePath is wrapped by the error for a template, given by an
+// absolute path.
+var errAbsolutePath = errors.New("an absolute path, give the path in a root")
 
-// absRoot returns the root folder `dir` as an absolute path. [New] makes its
-// roots absolute paths, but a root, added to [Gledki.Roots] after New, may be
-// relative to the working folder. Without it the found full path of a
-// template would be relative too, and would be looked for again as a name
-// inside the roots.
-//
-// TODO: Discuss to make Roots, Ext and Tags of [Gledki] not exported, so that
-// nothing can change them after New. Then absRoot is not needed, New opens all
-// the roots, and the documentation does not have to ask that Roots stay the
-// same, while templates are executed.
-func absRoot(dir string) string {
-	if filepath.IsAbs(dir) {
-		return dir
-	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		return abs
-	}
-	return dir
-}
-
-// relIn returns the path of the absolute path `path` relative to the root
+// relPathInRoot returns the path of the absolute path `path` relative to the root
 // folder `dir`. ok is false, when `path` is not inside `dir`: a folder next
 // to it, whose name starts with the same letters (/app/tpl-other for
 // /app/tpl), is not inside.
-func relIn(dir, path string) (string, bool) {
+func relPathInRoot(dir, path string) (string, bool) {
 	rel, err := filepath.Rel(dir, path)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", false
@@ -71,13 +32,12 @@ func relIn(dir, path string) (string, bool) {
 }
 
 // findFile returns the full path of the file of the template `path`. If
-// `path` is without extension, it appends [Gledki.Ext]. Then it looks in the
-// [Gledki.Roots] in their order and returns the first file, which exists in
+// `path` is without extension, it appends the extension, given to [New]. Then it looks in the
+// roots in their order and returns the first file, which exists in
 // one of them. A file, which is missing in a root, is looked for in the next
 // one. A path, which goes out of the roots, is an error at once, without
 // looking further: a template with the same name in another root would hide
-// the mistake. An absolute path is looked for only in the deepest root, which
-// contains it (see [Gledki.deepestRoot]).
+// the mistake. An absolute path is an error too, also when it is inside a root.
 //
 // In the code `path` is what a method is given, for example myhandler/view, and
 // `fullPath` is what findFile returns for it, the root with the path and the
@@ -94,7 +54,7 @@ func relIn(dir, path string) (string, bool) {
 // returns it without touching the disk. A path, for which no file was found,
 // is not remembered, so a file created later will still be found. When
 // CacheTemplates is false (during development), nothing is remembered, so a
-// file added to a root, which comes earlier in Roots, is used at once.
+// file added to a root, which comes earlier in the list, is used at once.
 func (t *Gledki) findFile(path string) (string, error) {
 	if fullPath, ok := t.fullPaths.Load(path); ok {
 		return fullPath.(string), nil
@@ -110,30 +70,23 @@ func (t *Gledki) findFile(path string) (string, error) {
 // compiled file and checked, when it is read (see [sourceFile]).
 func (t *Gledki) findInfo(path string) (string, fs.FileInfo, error) {
 	requested := path
-	if !strings.HasSuffix(path, t.Ext) {
-		path += t.Ext
+	if !strings.HasSuffix(path, t.ext) {
+		path += t.ext
 	}
-	roots := t.Roots
-	rel := filepath.Clean(path)
 	if filepath.IsAbs(path) {
-		// An absolute path is in one root only: the deepest one, which
-		// contains it.
-		dir, r, ok := t.deepestRoot(path)
-		if !ok {
-			return "", nil, fmt.Errorf("template %s: %w", path, errOutsideRoots)
-		}
-		roots, rel = []string{dir}, r
-	} else if !filepath.IsLocal(path) {
+		return "", nil, fmt.Errorf("template %s: %w", path, errAbsolutePath)
+	}
+	if !filepath.IsLocal(path) {
 		return "", nil, fmt.Errorf("template %s: %w", path, errOutsideRoots)
 	}
-	for _, dir := range roots {
-		dir = absRoot(dir)
-		info, err := t.statIn(dir, rel)
+	rel := filepath.Clean(path)
+	for _, root := range t.roots {
+		info, err := statIn(root, rel)
 		if err != nil {
 			return "", nil, fmt.Errorf("template %s: %w", path, err)
 		}
 		if info != nil {
-			fullPath := filepath.Join(dir, rel)
+			fullPath := filepath.Join(root.Name(), rel)
 			if CacheTemplates {
 				t.fullPaths.Store(requested, fullPath)
 			}
@@ -143,15 +96,10 @@ func (t *Gledki) findInfo(path string) (string, fs.FileInfo, error) {
 	return "", nil, fmt.Errorf("template %s: %w", path, fs.ErrNotExist)
 }
 
-// statIn returns the [fs.FileInfo] of the file `rel` in the root folder
-// `dir`, taken from the opened file, or nil, when the file is missing. A
-// missing file is no error; a symbolic link, which goes out of the root, or a
+// statIn returns the [fs.FileInfo] of the file `rel` in the root `r`, taken
+// from the opened file, or nil, when the file is missing. A missing file is no error; a symbolic link, which goes out of the root, or a
 // file, which cannot be read, is.
-func (t *Gledki) statIn(dir, rel string) (fs.FileInfo, error) {
-	r, err := t.openRoot(dir)
-	if err != nil {
-		return nil, err
-	}
+func statIn(r *os.Root, rel string) (fs.FileInfo, error) {
 	f, err := r.Open(rel)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -166,19 +114,7 @@ func (t *Gledki) statIn(dir, rel string) (fs.FileInfo, error) {
 	return info, err
 }
 
-// rootOf returns the [os.Root] of the root folder of the full path
-// `fullPath` (see [Gledki.deepestRoot]) and the path relative to it. A path in
-// no root is an error wrapping [errOutsideRoots].
-func (t *Gledki) rootOf(fullPath string) (*os.Root, string, error) {
-	dir, rel, ok := t.deepestRoot(fullPath)
-	if !ok {
-		return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
-	}
-	r, err := t.openRoot(dir)
-	return r, rel, err
-}
-
-// deepestRoot returns the deepest root folder, in which the full path
+// deepestRoot returns the deepest root, in which the full path
 // `fullPath` is, and the path relative to it. ok is false for a path in no
 // root.
 //
@@ -186,14 +122,16 @@ func (t *Gledki) rootOf(fullPath string) (*os.Root, string, error) {
 // theme of a site in the folder of the site), and a file in the inner root
 // belongs to it. The inner root may be a symbolic link, which goes out of the
 // outer root, so only through the inner root the file can be read.
-func (t *Gledki) deepestRoot(fullPath string) (dir, rel string, ok bool) {
-	for _, root := range t.Roots {
-		root = absRoot(root)
-		if r, in := relIn(root, fullPath); in && len(root) > len(dir) {
-			dir, rel, ok = root, r, true
+func (t *Gledki) deepestRoot(fullPath string) (r *os.Root, rel string, ok bool) {
+	for _, root := range t.roots {
+		// In the deepest root the rest of the path is the shortest. The paths of
+		// the roots themselves may be written longer than needed: /app/x/../tpl.
+		pathInRoot, isIn := relPathInRoot(root.Name(), fullPath)
+		if isIn && (!ok || len(pathInRoot) < len(rel)) {
+			r, rel, ok = root, pathInRoot, true
 		}
 	}
-	return dir, rel, ok
+	return r, rel, ok
 }
 
 // createTemp makes a new file in the folder `dir` of the root `r`, opens it

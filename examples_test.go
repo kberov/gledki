@@ -25,17 +25,12 @@ func ExampleNew() {
 	}
 	fmt.Printf(`A gledki object properties:
 	Stash: %#v
-	Ext: %#v
-	Tags: %#v
 	IncludeLimit: %d (default)
 	Logger: %T from "github.com/labstack/gommon/log"
-`, tpls.Stash, tpls.Ext,
-		tpls.Tags, tpls.IncludeLimit, tpls.Logger)
+`, tpls.Stash, tpls.IncludeLimit, tpls.Logger)
 	// Output:
 	// A gledki object properties:
 	//	Stash: map[string]interface {}{}
-	//	Ext: ".htm"
-	//	Tags: [2]string{"${", "}"}
 	//	IncludeLimit: 4 (default)
 	//	Logger: *log.Logger from "github.com/labstack/gommon/log"
 }

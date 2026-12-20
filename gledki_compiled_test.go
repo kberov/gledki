@@ -109,7 +109,7 @@ func TestCompileBrokenCompiledFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, text, ok := parseHeader(tpls.Tags, string(data)); !ok || text != "<p>${title}</p>" {
+	if _, text, ok := parseHeader(tpls.tags, string(data)); !ok || text != "<p>${title}</p>" {
 		t.Fatalf("the compiled file must be overwritten, got %q", data)
 	}
 }

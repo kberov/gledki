@@ -503,7 +503,7 @@ func TestHeaderPaths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sources, _, _ := parseHeader(tpls.Tags, string(data))
+		sources, _, _ := parseHeader(tpls.tags, string(data))
 		got := make([]string, len(sources))
 		for i, s := range sources {
 			got[i] = s.path

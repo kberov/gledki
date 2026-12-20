@@ -105,7 +105,7 @@ func writeCompiled(tb testing.TB, gld *Gledki, path, text string) {
 	}
 	sources := &sourceList{dir: filepath.Dir(filepath.Join(r.Name(), rel))}
 	sources.add(path, fullPath, info)
-	header, err := formatHeader(gld.Tags, sources.list)
+	header, err := formatHeader(gld.tags, sources.list)
 	if err != nil {
 		tb.Fatal(err)
 	}

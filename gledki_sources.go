@@ -167,7 +167,7 @@ var errStale = errors.New("made from other template files")
 
 // checkSources returns an error wrapping [errStale], when one of the source
 // files `sources` of a compiled file in the folder `dir` is different now:
-// another file is found with its name in the [Gledki.Roots], its time or its
+// another file is found with its name in the roots, its time or its
 // size is different, or it is missing. The first source must be the main
 // template file `fullPath`, whose FileInfo `info` is already known.
 //
@@ -201,7 +201,7 @@ func (t *Gledki) checkSources(dir, fullPath string, info fs.FileInfo, sources []
 }
 
 // compiledFile returns the place of the compiled file of the template file
-// `fullPath`: the first of the [Gledki.Roots] and the path in it. It is the path
+// `fullPath`: the first of the roots and the path in it. It is the path
 // of the template file in its own root with [CompiledSuffix], for example
 // winter/page.htmc for common/page.htm, when the roots are winter and common.
 //
@@ -216,6 +216,5 @@ func (t *Gledki) compiledFile(fullPath string) (*os.Root, string, error) {
 	if !ok {
 		return nil, "", fmt.Errorf("template %s: %w", fullPath, errOutsideRoots)
 	}
-	r, err := t.openRoot(absRoot(t.Roots[0]))
-	return r, rel + CompiledSuffix, err
+	return t.roots[0], rel + CompiledSuffix, nil
 }

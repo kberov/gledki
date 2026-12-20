@@ -382,10 +382,10 @@ func TestErrors(t *testing.T) {
 		t.Errorf("Error finding absolute path: %s", err.Error())
 	}
 	_ = tpls.findRoots([]string{absRoot})
-	if tpls.Roots[0] == absRoot {
-		t.Logf("Right root: %s", tpls.Roots)
+	if tpls.roots[0].Name() == absRoot {
+		t.Logf("Right root: %s", tpls.roots[0].Name())
 	} else {
-		t.Logf("Wrong root: Got: %s\n Expected: %s", tpls.Roots[0], absRoot)
+		t.Logf("Wrong root: Got: %s\n Expected: %s", tpls.roots[0].Name(), absRoot)
 	}
 
 	if err = tpls.findRoots([]string{"../ala/bala"}); err != nil {
@@ -585,7 +585,7 @@ func TestStoreCompiledReplacesAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, text, ok := parseHeader(tpls.Tags, string(data))
+	got, text, ok := parseHeader(tpls.tags, string(data))
 	if !ok || text != "<p>${title}</p>" || len(got) != 1 || got[0] != sources[0] {
 		t.Fatalf("compiled file: got %q", data)
 	}

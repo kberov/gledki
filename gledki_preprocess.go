@@ -54,7 +54,7 @@ func (p *preprocessor) run(text string) (string, error) {
 	}
 	p.tCheck.check(t, p.fullPath, text)
 	p.text = strings.TrimSuffix(text, "\n")
-	out, err := fasttemplate.ExecuteFuncStringWithErr(p.text, t.Tags[0], t.Tags[1], p.tag)
+	out, err := fasttemplate.ExecuteFuncStringWithErr(p.text, t.tags[0], t.tags[1], p.tag)
 	if err != nil {
 		return "", err
 	}
@@ -105,7 +105,7 @@ func (p *preprocessor) tag(w io.Writer, tag string) (int, error) {
 // the TagFunc for the tags in their order, so the search starts after the
 // previous tag, and the same tag found twice gets two different places.
 func (p *preprocessor) findTag(tag string) {
-	whole := p.t.Tags[0] + tag + p.t.Tags[1]
+	whole := p.t.tags[0] + tag + p.t.tags[1]
 	if i := strings.Index(p.text[p.next:], whole); i >= 0 {
 		p.tagAt = p.next + i
 		p.next = p.tagAt + len(whole)
@@ -188,7 +188,7 @@ func (p *preprocessor) placeholder(w io.Writer, content string) (int, error) {
 	} else if name, ok := deepName(content); ok {
 		content = name
 	}
-	return io.WriteString(w, p.t.Tags[0]+content+p.t.Tags[1])
+	return io.WriteString(w, p.t.tags[0]+content+p.t.tags[1])
 }
 
 // checkCall checks the tag content `content` with [parseCall]. A wrong call
@@ -207,7 +207,7 @@ func (p *preprocessor) checkCall(content string) error {
 		return nil
 	case errors.Is(err, errUnknownFunc):
 		p.tCheck.note(p.errorf(p.tagAt, "%v in %s, written as a placeholder",
-			err, p.t.Tags[0]+content+p.t.Tags[1]))
+			err, p.t.tags[0]+content+p.t.tags[1]))
 		return nil
 	default:
 		return p.errorf(p.tagAt, "%w", err)

@@ -17,7 +17,7 @@ Simple usage in the style of fasttemplate:
 	}
 
 	// Later… many times, for example in every HTTP request, each in its own
-	// goroutine and with its own stash (string, []byte, gledki.TagFunc).
+	// goroutine and with its own stash.
 	stash := gl.Stash{"generator": "Гледки", "title": "Hello"}
 
 	stash["body"] = gl.TagFunc(func(w io.Writer, _ string) (int, error) {
@@ -60,7 +60,7 @@ Simple usage in the style of fasttemplate:
 	// </html>
 
 Use stavki to generate any HTML dynamically from within Go, for example in a
-function, which some middleware calls for all handlers:
+function, which some middleware calls for all HTTP handlers:
 
 	stash[`signOutButton`] = If(
 		!auth.SessionIsAboutToExpire(c),
@@ -188,7 +188,7 @@ Ah, and „gledki (гледки)“ means "views" in Bulgarian.
     usual calls. Anything rarer, for example "\\x7d" or 0xff, is read by
     [go/parser.ParseExpr]. Compiled templates are kept in memory and
     their compiled text in compiled files on disk. Set [CacheTemplates] to
-    false during development to detect changes in template without restart.
+    false during development to detect changes in templates without restart.
   - Assign values to stash keys from within the template with the builtin Set;
     [Set] is also exported, so the same function can be used from Go.
   - Conditions are supported via builtin functions [If], [IfElse], [Unless].
@@ -211,10 +211,10 @@ Ah, and „gledki (гледки)“ means "views" in Bulgarian.
     ${If(showForm, Exec(`partials/form`))}.
   - Nested calls as in Go; the parts of If, IfElse and Unless run only when
     they are chosen.
-  - Several root folders, walked in their order ([Gledki.Roots]), for themes
+  - Several root folders, walked in their order (see [New]), for themes
     and multi-domain sites. Nothing outside them is read or written (see
     Roots).
-  - Delimiters of your choice ([Gledki.Tags]).
+  - Delimiters of your choice (see [New]).
   - Wrapping, including and Exec are limited by [Gledki.IncludeLimit], so a
     template cannot include itself forever.
   - Clear errors: a compile error names the template file and the line; at
@@ -332,8 +332,7 @@ Basic:
   - Delimiters - the starting and the ending sequence of characters that
     separate the tags from the text for output. They can be any combination of
     characters that are rarely used in the text of the template. They are
-    passed to [New] (see [Gledki.Tags]); the examples in this documentation
-    use `${` and `}`.
+    passed to [New]; the examples in this documentation use `${` and `}`.
   - Tag or placeholder - everything between the delimiters. Note that
     the tag is everything, including spaces. For `${ a tag }` the tag is
     `" a tag "`. During preprocessing Gledki removes the leading and
@@ -346,16 +345,17 @@ Basic:
 
 The documentation uses these words for the different notions of a template:
 
-  - template file: a file on disk under one of the [Gledki.Roots], for
-    example `tpls/myhandler/view.htm`. The methods take its `path` without the
-    root and the extension: `myhandler/view`. The first file, found in the
-    roots, is used (see Roots).
+  - template file: a file on disk under one of the roots, given to [New], for
+    example `tpls/myhandler/view.htm`. The methods, `include`, `wrapper` and
+    the builtin Exec take its `path` in the root, usually without the
+    extension: `myhandler/view`. The first file, found in the roots, is used
+    (see Roots).
   - template text: the content of a template file.
   - compiled text: the template text with the directives `wrapper` and
     `include` replaced by the texts of their files, and without comments. Only
     the placeholders are left in it. [Gledki.Compile] returns it.
   - compiled file: the file with the compiled text, for example `view.htmc`
-    (see [CompiledSuffix]). It is in the first of the [Gledki.Roots], in the
+    (see [CompiledSuffix]). It is in the first of the roots, in the
     same folder as the template file in its own root. It is made again, when
     one of the template files it was made from is changed, so it never has to
     be deleted.
@@ -366,12 +366,11 @@ The documentation uses these words for the different notions of a template:
 
 ## Roots
 
-Template files and compiled files are read and written only inside the
-[Gledki.Roots]. A path, which goes out of them, is an error, which names the
-path: `../`, which climbs above the root; an absolute path outside every root;
-a symbolic link, which points out of its root or which is an absolute path
-(even when it points inside). For `include` and `wrapper` the error names also
-the template file and the line.
+Template files and compiled files are read and written only inside the roots,
+given to [New]. A path, which goes out of them, is an error, which names the
+path: `../`, which climbs above the root; a symbolic link, which points out of
+its root or which is an absolute path (even when it points inside). For
+`include` and `wrapper` the error names also the template file and the line.
 
 `../` never leaves the root, in which the file is looked for: `partials/../menu`
 is allowed, because it stays in the root, but `../common/menu` is an error. To
@@ -384,9 +383,16 @@ with the same name from another root and would hide the mistake. So is every
 other error: a folder, which cannot be read, or a part of the path, which is a
 file and not a folder.
 
-An absolute path is compared with the roots by its letters. Give it as the
-root was given: a path, in which the symbolic links are resolved (for example
-by [filepath.EvalSymlinks]), is not inside a root, given through them.
+A root can be an absolute or a relative path, but a template is always given by
+its path in a root, also in `include`, `wrapper` and Exec:
+
+	tpls.Exec(w, "partials/form", stash)     // partials/form.htm in the first root, which has it
+	tpls.Exec(w, "partials/form.htm", stash) // the same
+
+	${include partials/field} in partials/form.htm, and not ${include field}
+
+An absolute path of a template is an error, also when it is inside a root. So
+is `/partials/form`: the slash at the start does not mean the root.
 
 Give the roots from the most specific to the most common. For the site слово.бг
 with the theme winter:
@@ -410,7 +416,7 @@ includes the menu of the theme. The last root has everything else.
 Each site has its own Gledki instance and one Gledki serves one site. See the
 example New (ManySites). You keep them by the name of the site, which the
 program knows, and not by the Host of the request: a visitor can send any Host.
-Do not change Gledki.Roots, while templates are executed.
+The roots cannot be changed after New.
 
 The compiled files are written in the first root, and its missing folders are
 made: for слово.бг the common `page.htm` is compiled to
@@ -474,8 +480,8 @@ An argument is one of:
 
 Nothing else is allowed: no operators (a minus right before a number is
 part of the number) and no characters ('a'). The logic stays in Go; the
-template only calls. The tag content is parsed with [go/parser.ParseExpr] once,
-when the template is compiled; a wrong call of a builtin is a compile error
+template only calls. The tag content is parsed as a Go expression once, when
+the template is compiled; a wrong call of a builtin is a compile error
 with the template file and the line, and a call of an unknown function stays a
 placeholder and is logged as a warning. When the template is executed, the
 stash wins: if it has a key equal to the tag content, its value is written to
@@ -528,7 +534,7 @@ Then \<b>${user.FirstName}\</b> writes \<b>Ana\</b>, and
 ${If(user.Enabled, user.FirstName)} writes Ana.
 
 A dotted name is a name, a dot and a name: a stash key and a field. It is read
-with [go/parser.ParseExpr], so the names are Go identifiers (потребител.Име
+as a Go expression, so the names are Go identifiers (потребител.Име
 too), and there may be spaces and comments around the dot, as in Go. A new line
 may be only after the dot. All this is removed, when the template is compiled:
 ${ user . FirstName } becomes ${user.FirstName}. Spaces inside a name are not
@@ -576,7 +582,7 @@ Get passes it to a function as a value, without running it.
 
 The directives `include` and `wrapper` are recognized before dotted names, so
 ${include .X} is not the dotted name include.X: it includes the file ".X" +
-[Gledki.Ext], for example ".X.htm".
+the extension, given to [New], for example ".X.htm".
 
 The value is taken in this order, when the tag is written or when the call
 runs:
@@ -959,10 +965,8 @@ stavki does. This is how Gledki started to evolve.
 [Each]: https://pkg.go.dev/github.com/kberov/gledki#Each
 [Deferred]: https://pkg.go.dev/github.com/kberov/gledki#Deferred
 [SetDeep]: https://pkg.go.dev/github.com/kberov/gledki#SetDeep
-[Gledki.Roots]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Roots
-[Gledki.Tags]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Tags
-[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [New]: https://pkg.go.dev/github.com/kberov/gledki#New
+[Gledki.IncludeLimit]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.IncludeLimit
 [github.com/kberov/gledki/stavki]: https://pkg.go.dev/github.com/kberov/gledki/stavki
 [stavki.WriteValue]: https://pkg.go.dev/github.com/kberov/gledki/stavki#WriteValue
 [io.Writer]: https://pkg.go.dev/io#Writer
@@ -974,11 +978,9 @@ stavki does. This is how Gledki started to evolve.
 [stavki.Set]: https://pkg.go.dev/github.com/kberov/gledki/stavki#Set
 [Gledki.Compile]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Compile
 [CompiledSuffix]: https://pkg.go.dev/github.com/kberov/gledki#CompiledSuffix
-[filepath.EvalSymlinks]: https://pkg.go.dev/path/filepath#EvalSymlinks
 [Stash]: https://pkg.go.dev/github.com/kberov/gledki#Stash
 [Unicode charts]: https://www.unicode.org/charts/
 [Strings in Go]: https://go.dev/blog/strings
-[Gledki.Ext]: https://pkg.go.dev/github.com/kberov/gledki#Gledki.Ext
 [https://kro.run]: https://kro.run
 [stavki.DeepLimit]: https://pkg.go.dev/github.com/kberov/gledki/stavki#DeepLimit
 [StashFunc0]: https://pkg.go.dev/github.com/kberov/gledki#StashFunc0
@@ -998,12 +1000,9 @@ if err != nil {
 }
 fmt.Printf(`A gledki object properties:
 	Stash: %#v
-	Ext: %#v
-	Tags: %#v
 	IncludeLimit: %d (default)
 	Logger: %T from "github.com/labstack/gommon/log"
-`, tpls.Stash, tpls.Ext,
-	tpls.Tags, tpls.IncludeLimit, tpls.Logger)
+`, tpls.Stash, tpls.IncludeLimit, tpls.Logger)
 ```
 
 Output:
@@ -1011,8 +1010,6 @@ Output:
 ```text
 A gledki object properties:
 	Stash: map[string]interface {}{}
-	Ext: ".htm"
-	Tags: [2]string{"${", "}"}
 	IncludeLimit: 4 (default)
 	Logger: *log.Logger from "github.com/labstack/gommon/log"
 ```

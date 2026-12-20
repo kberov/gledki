@@ -62,11 +62,11 @@ func (c *compiledMap) delete(path string) {
 	c.m.Delete(path)
 }
 
-// parse cuts the compiled text `text` into steps with the [Gledki.Tags] of
+// parse cuts the compiled text `text` into steps with the delimiters of
 // this instance (see [cut]) and returns both as a compiled template.
 func (t *Gledki) parse(text string) *compiledTemplate {
 	compiledT := &compiledTemplate{text: text}
-	compiledT.steps, compiledT.unclosed, compiledT.callErr = cut(text, t.Tags[0], t.Tags[1])
+	compiledT.steps, compiledT.unclosed, compiledT.callErr = cut(text, t.tags[0], t.tags[1])
 	return compiledT
 }
 
@@ -97,7 +97,7 @@ func (tCheck *tagCheck) check(t *Gledki, fullPath, text string) {
 	if tCheck.err != nil {
 		return
 	}
-	start, end := t.Tags[0], t.Tags[1]
+	start, end := t.tags[0], t.tags[1]
 	for offset := 0; ; {
 		i := strings.Index(text[offset:], start)
 		if i < 0 {
